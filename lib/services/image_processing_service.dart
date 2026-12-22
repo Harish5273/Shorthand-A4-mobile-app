@@ -15,6 +15,7 @@ class ProcessedPageArtifacts {
     required this.a4PngBytes,
     required this.thumbnailPngBytes,
     required this.rightCropPngBytes,
+    required this.rawRightCropJpgBytes,
     required this.detectedBoxes,
     required this.skewAngleDegrees,
   });
@@ -22,6 +23,7 @@ class ProcessedPageArtifacts {
   final Uint8List a4PngBytes;
   final Uint8List thumbnailPngBytes;
   final Uint8List rightCropPngBytes;
+  final Uint8List rawRightCropJpgBytes;
   final List<SymbolBox> detectedBoxes;
   final double skewAngleDegrees;
 }
@@ -132,14 +134,18 @@ class ImageProcessingService {
     );
   }
 
-  Future<File> writeTempRightCrop(Uint8List pngBytes, Directory tempDir) async {
+  Future<File> writeTempRightCrop(
+    Uint8List bytes,
+    Directory tempDir, {
+    String extension = 'png',
+  }) async {
     final file = File(
       p.join(
         tempDir.path,
-        'ocr_key_${DateTime.now().microsecondsSinceEpoch}.png',
+        'ocr_key_${DateTime.now().microsecondsSinceEpoch}.$extension',
       ),
     );
-    await file.writeAsBytes(pngBytes, flush: true);
+    await file.writeAsBytes(bytes, flush: true);
     return file;
   }
 }
@@ -621,13 +627,14 @@ ProcessedPageArtifacts _processFullPageIsolate({
     interpolation: img.Interpolation.average,
   );
 
-  // 7. Shadow-flatten + yellow-highlighter suppress right half for ML Kit OCR.
+  // 7. Keep BOTH raw color JPEG and shadow-flattened PNG for reliable ML Kit OCR.
   final ocrReadyRight = _illuminationFlattenForOcr(rightHalf);
 
   return ProcessedPageArtifacts(
     a4PngBytes: Uint8List.fromList(img.encodePng(a4Canvas)),
     thumbnailPngBytes: Uint8List.fromList(img.encodePng(thumb)),
     rightCropPngBytes: Uint8List.fromList(img.encodePng(ocrReadyRight)),
+    rawRightCropJpgBytes: Uint8List.fromList(img.encodeJpg(rightHalf, quality: 92)),
     detectedBoxes: projectedBoxes,
     skewAngleDegrees: skewAngle,
   );

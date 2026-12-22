@@ -46,14 +46,22 @@ jobs:
           if p.exists():
               text = p.read_text()
               text = text.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
-              rule = 'proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
-              if "proguard-rules.pro" not in text:
+              rule = (
+                  'isMinifyEnabled = false\n'
+                  '            isShrinkResources = false\n'
+                  '            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")'
+              )
+              if "isMinifyEnabled" not in text:
+                  target = 'signingConfig = signingConfigs.getByName("debug")'
+                  if target not in text:
+                      raise SystemExit("ERROR: Could not find signingConfig line in android/app/build.gradle.kts")
                   text = text.replace(
-                      'signingConfig = signingConfigs.getByName("debug")',
-                      f'signingConfig = signingConfigs.getByName("debug")\n            {rule}',
+                      target,
+                      f'{target}\n            {rule}',
                   )
               p.write_text(text)
-              print("Patched build.gradle.kts successfully.")
+              print("Patched build.gradle.kts successfully:")
+              print(text[text.index("buildTypes"):])
           PY
 
       - name: Build Release APK

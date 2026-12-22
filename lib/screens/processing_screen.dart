@@ -96,6 +96,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     });
 
     File? tempRightFile;
+    File? tempRawRightFile;
     try {
       // Step 1 & 2: Process left half + detect shorthand symbol boxes in isolate.
       final artifacts = await _imageService.processPage(
@@ -112,11 +113,19 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       if (!mounted) return;
       setState(() => _activeStep = 2);
 
-      // Step 3: Write temp shadow-flattened right crop, run offline ML Kit OCR.
+      // Step 3: Run offline ML Kit OCR on the shadow-flattened right crop, and
+      // automatically retry on the raw color JPEG if the first pass fails or
+      // returns empty text (handles uneven lighting, color fonts & bright glare).
       final tempDir = await getTemporaryDirectory();
       tempRightFile = await _imageService.writeTempRightCrop(
         artifacts.rightCropPngBytes,
         tempDir,
+        extension: 'png',
+      );
+      tempRawRightFile = await _imageService.writeTempRightCrop(
+        artifacts.rawRightCropJpgBytes,
+        tempDir,
+        extension: 'jpg',
       );
 
       List<WordToken> tokens = const [];
@@ -126,12 +135,25 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
         final ocr = await _ocrService.recognizeAndClean(tempRightFile.path);
         tokens = ocr.tokens;
         rawOcrText = ocr.rawText;
-        if (tokens.isEmpty) {
-          ocrWarn =
-              'No printed English text detected on the right half. Try adjusting the split bar or type the key below.';
+      } catch (firstErr) {
+        debugPrint('OCR pass 1 failed: $firstErr');
+      }
+
+      if (tokens.isEmpty) {
+        try {
+          final fallbackOcr =
+              await _ocrService.recognizeAndClean(tempRawRightFile.path);
+          tokens = fallbackOcr.tokens;
+          rawOcrText = fallbackOcr.rawText;
+        } catch (secondErr) {
+          ocrWarn = 'Offline OCR could not read text ($secondErr). '
+              'Tap Edit Key below to paste or type the English text.';
         }
-      } catch (ocrError) {
-        ocrWarn = 'Offline OCR could not read text ($ocrError).';
+      }
+
+      if (tokens.isEmpty && ocrWarn == null) {
+        ocrWarn =
+            'No printed English text detected on the right half. Try adjusting the split bar or tap Edit Key to type it.';
       }
 
       if (!mounted) return;
@@ -204,10 +226,12 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
         _errorMessage = e.toString().replaceFirst('Bad state: ', '');
       });
     } finally {
-      if (tempRightFile != null && await tempRightFile.exists()) {
-        try {
-          await tempRightFile.delete();
-        } catch (_) {}
+      for (final f in [tempRightFile, tempRawRightFile]) {
+        if (f != null && await f.exists()) {
+          try {
+            await f.delete();
+          } catch (_) {}
+        }
       }
     }
   }
@@ -451,24 +475,13 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
             ),
           ],
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _openEditOcrDialog,
-                  icon: const Icon(Icons.edit_note_rounded, size: 19),
-                  label: const Text('Edit Key'),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _openReader(showGuides: true),
-                  icon: const Icon(Icons.grid_view_rounded, size: 18),
-                  label: const Text('Check Boxes'),
-                ),
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _openEditOcrDialog,
+              icon: const Icon(Icons.edit_note_rounded, size: 19),
+              label: const Text('Review / Edit Key Text'),
+            ),
           ),
           const SizedBox(height: 10),
           SizedBox(
