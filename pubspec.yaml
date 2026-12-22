@@ -1,0 +1,28 @@
+name: shorthand_a4_reader
+description: 100% offline Pitman Shorthand dictation and A4 reading practice app with on-device OCR, adaptive paper cleaning, outline bounding-box detection, and word-by-word TTS sync.
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_tts: ^4.2.5
+  google_mlkit_text_recognition: ^1.0.3
+  image: ^4.5.2
+  image_picker: ^1.1.2
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  shared_preferences: ^2.5.3
+  uuid: ^4.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
