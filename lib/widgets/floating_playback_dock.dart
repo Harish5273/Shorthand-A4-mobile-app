@@ -87,7 +87,7 @@ class _FloatingPlaybackDockState extends State<FloatingPlaybackDock> {
                 Row(
                   children: [
                     Text(
-                      '$displayIndex / $total words',
+                      '$displayIndex / $total',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                             fontFeatures: const [FontFeature.tabularFigures()],
                             color: isDark
@@ -95,7 +95,7 @@ class _FloatingPlaybackDockState extends State<FloatingPlaybackDock> {
                                 : const Color(0xFF334155),
                           ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 6),
                     Expanded(
                       child: SliderTheme(
                         data: SliderTheme.of(context).copyWith(
@@ -159,20 +159,12 @@ class _FloatingPlaybackDockState extends State<FloatingPlaybackDock> {
                       ),
                     ),
                     const SizedBox(width: 4),
-                    // Hold-to-peek English + Tamil word button.
-                    Listener(
-                      onPointerDown: (_) {
+                    // Tap-to-toggle sticky Peek English + Tamil word button.
+                    GestureDetector(
+                      onTap: () {
                         HapticFeedback.lightImpact();
-                        setState(() => _isPeeking = true);
-                        widget.onPeekChanged(true);
-                      },
-                      onPointerUp: (_) {
-                        setState(() => _isPeeking = false);
-                        widget.onPeekChanged(false);
-                      },
-                      onPointerCancel: (_) {
-                        setState(() => _isPeeking = false);
-                        widget.onPeekChanged(false);
+                        setState(() => _isPeeking = !_isPeeking);
+                        widget.onPeekChanged(_isPeeking);
                       },
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 110),
@@ -210,7 +202,7 @@ class _FloatingPlaybackDockState extends State<FloatingPlaybackDock> {
                             ),
                             const SizedBox(width: 4),
                             Text(
-                              'Peek',
+                              _isPeeking ? 'Hide' : 'Peek',
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall

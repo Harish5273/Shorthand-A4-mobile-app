@@ -13,7 +13,7 @@ enum PeekLanguageMode {
 }
 
 /// Floating glassmorphic dual-language (**English + தமிழ்**) reveal pill shown
-/// strictly while the user holds down the "Peek" eye button.
+/// when the user toggles the "Peek" eye button ON (stays visible until tapped again).
 class PeekWordOverlay extends StatelessWidget {
   const PeekWordOverlay({
     super.key,

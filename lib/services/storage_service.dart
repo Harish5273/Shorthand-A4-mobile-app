@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/practice_page.dart';
+import '../models/symbol_box.dart';
 import '../models/tts_voice_option.dart';
 
 /// Persists practice sheets, A4 images, thumbnails, theme preference, and
@@ -82,6 +83,38 @@ class StorageService {
     if (idx < 0) return;
     current[idx] = current[idx].copyWith(lastWordIndex: wordIndex);
     await _persistPages(current);
+  }
+
+  /// Saves exact Tap-to-Sync word marks permanently on device (works for both
+  /// bundled sample pages and user-scanned pages).
+  Future<void> savePageSyncMarks(String pageId, List<SymbolBox> marks) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'sync_marks_v1_$pageId',
+      jsonEncode(marks.map((m) => m.toJson()).toList()),
+    );
+    // Also mirror inside saved page record when it is a user page.
+    final current = List<PracticePage>.from(await loadPages());
+    final idx = current.indexWhere((p) => p.id == pageId);
+    if (idx >= 0) {
+      current[idx] = current[idx].copyWith(syncedMarks: marks);
+      await _persistPages(current);
+    }
+  }
+
+  /// Loads persisted exact Tap-to-Sync word marks for [pageId].
+  Future<List<SymbolBox>> loadPageSyncMarks(String pageId) async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('sync_marks_v1_$pageId');
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .map((e) => SymbolBox.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Removes a saved page and deletes its local A4 & thumbnail image files.

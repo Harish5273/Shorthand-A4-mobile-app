@@ -27,6 +27,10 @@ class A4SheetCanvas extends StatelessWidget {
     this.activeRowBand,
     this.rulerNormY = 0.08,
     this.onRulerDragged,
+    this.syncMode = false,
+    this.syncedMarks = const [],
+    this.activeExactMark,
+    this.onSyncTap,
   });
 
   final PracticePage page;
@@ -41,12 +45,17 @@ class A4SheetCanvas extends StatelessWidget {
   final bool showCursorBox;
 
   /// Displays a translucent glowing yellow highlighter strip on the current
-  /// shorthand line (snapped to verified row bands when available, or as a
-  /// smooth draggable reading ruler on scanned photos).
+  /// shorthand line (or exact word spot when user-synced via Tap-to-Sync).
   final bool showYellowHighlighter;
   final Rect? activeRowBand;
   final double rulerNormY;
   final ValueChanged<double>? onRulerDragged;
+
+  /// One-time Tap-to-Sync mode for locking exact word-by-word yellow highlights.
+  final bool syncMode;
+  final List<SymbolBox> syncedMarks;
+  final SymbolBox? activeExactMark;
+  final ValueChanged<Offset>? onSyncTap;
 
   static const double aspectRatio = 210 / 297;
 
@@ -101,9 +110,49 @@ class A4SheetCanvas extends StatelessWidget {
               // 1. Pure white A4 shorthand image or procedural sample sheet.
               _buildSheetArtwork(),
 
-              // 2. Clean Yellow Line Highlighter (snaps to real row bands when
-              //    available; otherwise acts as a smooth draggable reading ruler).
-              if (showYellowHighlighter && activeRowBand != null)
+              // 2. In Sync Mode, show subtle emerald badges on already-synced words.
+              if (syncMode && syncedMarks.isNotEmpty)
+                CustomPaint(
+                  painter: _SyncedMarksPainter(marks: syncedMarks),
+                ),
+
+              // 3. EXACT word-by-word glowing yellow highlighter (user-synced!).
+              if (activeExactMark != null)
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 130),
+                  curve: Curves.easeOut,
+                  left: activeExactMark!.left * width,
+                  top: activeExactMark!.top * height,
+                  width: activeExactMark!.width * width,
+                  height: activeExactMark!.height * height,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEA00).withValues(alpha: 0.44),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B),
+                          width: 1.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFFEA00)
+                                .withValues(alpha: 0.55),
+                            blurRadius: 14,
+                            spreadRadius: 0.6,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              // 4. Fallback Yellow Line Highlighter (only when current word is
+              //    not tapped-synced yet and not in Sync Mode).
+              if (activeExactMark == null &&
+                  !syncMode &&
+                  showYellowHighlighter &&
+                  activeRowBand != null)
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 150),
                   curve: Curves.easeOut,
@@ -114,26 +163,21 @@ class A4SheetCanvas extends StatelessWidget {
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFEA00).withValues(alpha: 0.36),
+                        color: const Color(0xFFFFEA00).withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.90),
-                          width: 1.5,
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.65),
+                          width: 1.2,
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFEA00)
-                                .withValues(alpha: 0.42),
-                            blurRadius: 12,
-                            spreadRadius: 0.5,
-                          ),
-                        ],
                       ),
                     ),
                   ),
                 ),
 
-              if (showYellowHighlighter && activeRowBand == null)
+              if (activeExactMark == null &&
+                  !syncMode &&
+                  showYellowHighlighter &&
+                  activeRowBand == null)
                 Positioned(
                   left: width * 0.03,
                   right: width * 0.03,
@@ -255,17 +299,34 @@ class A4SheetCanvas extends StatelessWidget {
   }
 
   void _handleTap(Offset localPosition, Size size) {
-    // In Clean A4 mode (no verified boxes shown), tapping toggles Focus Mode
-    // instead of jumping TTS to an inaccurate pixel-guessed box.
-    if ((!showBoxGuides && !showCursorBox) || page.boxes.isEmpty) {
-      onBackgroundTapped?.call();
-      return;
-    }
-
     final norm = Offset(
       (localPosition.dx / size.width).clamp(0.0, 1.0),
       (localPosition.dy / size.height).clamp(0.0, 1.0),
     );
+
+    // 1. In Sync Mode, report the exact tap point to lock the current word mark.
+    if (syncMode) {
+      onSyncTap?.call(norm);
+      return;
+    }
+
+    // 2. In Practice Mode, tapping an exact user-synced word jumps voice + yellow
+    //    highlighter straight to that exact word!
+    for (final mark in syncedMarks) {
+      if (mark.containsNormalized(norm, paddingX: 0.010, paddingY: 0.008)) {
+        final target = page.tokens.isEmpty
+            ? mark.orderIndex
+            : mark.orderIndex.clamp(0, page.tokens.length - 1);
+        onSymbolTapped(target);
+        return;
+      }
+    }
+
+    // 3. Otherwise toggle Focus Mode cleanly (never jump to unverified guesses).
+    if ((!showBoxGuides && !showCursorBox) || page.boxes.isEmpty) {
+      onBackgroundTapped?.call();
+      return;
+    }
 
     // First check exact box hit with comfortable finger padding.
     for (int i = 0; i < page.boxes.length; i++) {
@@ -334,4 +395,33 @@ class _BoxGuidesPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _BoxGuidesPainter oldDelegate) =>
       oldDelegate.boxes != boxes || oldDelegate.activeIndex != activeIndex;
+}
+
+class _SyncedMarksPainter extends CustomPainter {
+  const _SyncedMarksPainter({required this.marks});
+  final List<SymbolBox> marks;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fill = Paint()
+      ..color = const Color(0xFF10B981).withValues(alpha: 0.14)
+      ..style = PaintingStyle.fill;
+    final stroke = Paint()
+      ..color = const Color(0xFF10B981).withValues(alpha: 0.65)
+      ..strokeWidth = 1.0
+      ..style = PaintingStyle.stroke;
+
+    for (final m in marks) {
+      final rr = RRect.fromRectAndRadius(
+        m.toRect(size),
+        const Radius.circular(3),
+      );
+      canvas.drawRRect(rr, fill);
+      canvas.drawRRect(rr, stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _SyncedMarksPainter oldDelegate) =>
+      oldDelegate.marks != marks;
 }

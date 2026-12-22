@@ -9,6 +9,7 @@ class PracticePage {
     required this.createdAt,
     required this.tokens,
     required this.boxes,
+    this.syncedMarks = const [],
     this.isSample = false,
     this.a4ImagePath,
     this.assetImagePath,
@@ -24,6 +25,10 @@ class PracticePage {
   final DateTime createdAt;
   final List<WordToken> tokens;
   final List<SymbolBox> boxes;
+
+  /// Exact user-tapped word-by-word highlight marks (`orderIndex` = token index).
+  /// Empty until the user performs one-time Tap-to-Sync on this page.
+  final List<SymbolBox> syncedMarks;
   final bool isSample;
   final String? a4ImagePath;
   final String? assetImagePath;
@@ -43,6 +48,14 @@ class PracticePage {
     return boxes[safeIdx];
   }
 
+  /// Exact user-synced highlight box for [index], or `null` if not synced yet.
+  SymbolBox? syncedMarkForIndex(int index) {
+    for (final m in syncedMarks) {
+      if (m.orderIndex == index) return m;
+    }
+    return null;
+  }
+
   WordToken? tokenForIndex(int index) {
     if (tokens.isEmpty) return null;
     final safeIdx = index.clamp(0, tokens.length - 1);
@@ -55,6 +68,7 @@ class PracticePage {
     DateTime? createdAt,
     List<WordToken>? tokens,
     List<SymbolBox>? boxes,
+    List<SymbolBox>? syncedMarks,
     bool? isSample,
     String? a4ImagePath,
     String? assetImagePath,
@@ -70,6 +84,7 @@ class PracticePage {
       createdAt: createdAt ?? this.createdAt,
       tokens: tokens ?? this.tokens,
       boxes: boxes ?? this.boxes,
+      syncedMarks: syncedMarks ?? this.syncedMarks,
       isSample: isSample ?? this.isSample,
       a4ImagePath: a4ImagePath ?? this.a4ImagePath,
       assetImagePath: assetImagePath ?? this.assetImagePath,
@@ -87,6 +102,7 @@ class PracticePage {
         'createdAt': createdAt.toIso8601String(),
         'tokens': tokens.map((t) => t.toJson()).toList(),
         'boxes': boxes.map((b) => b.toJson()).toList(),
+        'syncedMarks': syncedMarks.map((b) => b.toJson()).toList(),
         'isSample': isSample,
         'a4ImagePath': a4ImagePath,
         'assetImagePath': assetImagePath,
@@ -106,6 +122,9 @@ class PracticePage {
           .map((e) => WordToken.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       boxes: (json['boxes'] as List<dynamic>)
+          .map((e) => SymbolBox.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+      syncedMarks: ((json['syncedMarks'] as List<dynamic>?) ?? const [])
           .map((e) => SymbolBox.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       isSample: (json['isSample'] as bool?) ?? false,

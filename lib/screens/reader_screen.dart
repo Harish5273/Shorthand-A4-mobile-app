@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../app/app_theme.dart';
 import '../models/practice_page.dart';
+import '../models/symbol_box.dart';
 import '../services/storage_service.dart';
 import '../services/text_cleaning_service.dart';
 import '../services/tts_service.dart';
@@ -52,6 +53,10 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _showAppBar = true;
   bool _isPeeking = false;
   bool _showYellowHighlighter = true;
+  bool _syncMode = false;
+  int _lastTappedSyncIndex = -1;
+  double _stampWidth = 0.030;
+  List<SymbolBox> _syncedMarks = const [];
   double _rulerNormY = 0.08;
   int _activeRowIndex = 0;
   late final List<Rect> _rowBands = _buildRowBands(widget.page);
@@ -67,7 +72,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     _currentIndex = widget.page.wordCount == 0
         ? 0
         : widget.page.lastWordIndex.clamp(0, widget.page.wordCount - 1);
+    _syncedMarks = List<SymbolBox>.from(widget.page.syncedMarks);
     _syncRowFromWord(_currentIndex);
+    _loadPersistedSyncMarks();
 
     _panAnimController.addListener(() {
       final anim = _panAnimation;
@@ -95,6 +102,110 @@ class _ReaderScreenState extends State<ReaderScreen>
     _panAnimController.dispose();
     _transformController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadPersistedSyncMarks() async {
+    final loaded = await widget.storageService.loadPageSyncMarks(_page.id);
+    if (!mounted || loaded.isEmpty) return;
+    setState(() {
+      _syncedMarks = loaded;
+      _page = _page.copyWith(syncedMarks: loaded);
+    });
+  }
+
+  SymbolBox? _exactMarkForIndex(int index) {
+    for (final m in _syncedMarks) {
+      if (m.orderIndex == index) return m;
+    }
+    return null;
+  }
+
+  Future<void> _toggleSyncMode() async {
+    HapticFeedback.selectionClick();
+    final next = !_syncMode;
+    if (next) {
+      await widget.ttsService.pause();
+    }
+    if (!mounted) return;
+    setState(() {
+      _syncMode = next;
+      _showAppBar = true;
+      if (!next && _syncedMarks.isNotEmpty) {
+        final first = _syncedMarks
+            .map((m) => m.orderIndex)
+            .reduce((a, b) => a < b ? a : b);
+        _currentIndex = first.clamp(0, (_page.wordCount - 1).clamp(0, 99999));
+        widget.ttsService.jumpToIndex(_currentIndex, resumeIfPlaying: false);
+      }
+    });
+  }
+
+  Future<void> _handleSyncTap(Offset norm) async {
+    if (_page.wordCount == 0) return;
+    HapticFeedback.lightImpact();
+
+    const h = 0.025;
+    final w = _stampWidth;
+    final left = (norm.dx - w * 0.5).clamp(0.0, 1.0 - w);
+    final top = (norm.dy - h * 0.5).clamp(0.0, 1.0 - h);
+
+    final updated = List<SymbolBox>.from(_syncedMarks)
+      ..removeWhere((m) => m.orderIndex == _currentIndex)
+      ..add(
+        SymbolBox(
+          left: left,
+          top: top,
+          width: w,
+          height: h,
+          orderIndex: _currentIndex,
+        ),
+      );
+
+    final nextIdx = (_currentIndex + 1).clamp(0, _page.wordCount - 1);
+    setState(() {
+      _syncedMarks = updated;
+      _page = _page.copyWith(syncedMarks: updated);
+      _lastTappedSyncIndex = _currentIndex;
+      _currentIndex = nextIdx;
+      _syncRowFromWord(nextIdx);
+    });
+
+    await widget.storageService.savePageSyncMarks(_page.id, updated);
+    await widget.ttsService.jumpToIndex(nextIdx, resumeIfPlaying: false);
+    final nextToken = _page.tokenForIndex(nextIdx);
+    if (nextToken != null) {
+      await widget.ttsService.speakSingleWord(nextToken.spokenText);
+    }
+  }
+
+  Future<void> _undoSyncMark() async {
+    if (_page.wordCount == 0) return;
+    HapticFeedback.selectionClick();
+    final prevIdx = (_currentIndex - 1).clamp(0, _page.wordCount - 1);
+    final updated = List<SymbolBox>.from(_syncedMarks)
+      ..removeWhere((m) => m.orderIndex == prevIdx);
+    setState(() {
+      _syncedMarks = updated;
+      _page = _page.copyWith(syncedMarks: updated);
+      _lastTappedSyncIndex = prevIdx > 0 ? prevIdx - 1 : -1;
+      _currentIndex = prevIdx;
+      _syncRowFromWord(prevIdx);
+    });
+    await widget.storageService.savePageSyncMarks(_page.id, updated);
+    await widget.ttsService.jumpToIndex(prevIdx, resumeIfPlaying: false);
+  }
+
+  Future<void> _clearSyncMarks() async {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _syncedMarks = const [];
+      _page = _page.copyWith(syncedMarks: const []);
+      _lastTappedSyncIndex = -1;
+      _currentIndex = 0;
+      _syncRowFromWord(0);
+    });
+    await widget.storageService.savePageSyncMarks(_page.id, const []);
+    await widget.ttsService.jumpToIndex(0, resumeIfPlaying: false);
   }
 
   /// Collapses verified pixel-locked boxes (e.g. Eng Inter Page 27) into
@@ -366,6 +477,14 @@ class _ReaderScreenState extends State<ReaderScreen>
                         onRulerDragged: (nextY) {
                           setState(() => _rulerNormY = nextY);
                         },
+                        syncMode: _syncMode,
+                        syncedMarks: _syncedMarks,
+                        activeExactMark: _exactMarkForIndex(
+                          _syncMode && _lastTappedSyncIndex >= 0
+                              ? _lastTappedSyncIndex
+                              : _currentIndex,
+                        ),
+                        onSyncTap: _handleSyncTap,
                         onSymbolTapped: _onSymbolTapped,
                         onBackgroundTapped: _toggleFocusMode,
                       ),
@@ -434,7 +553,9 @@ class _ReaderScreenState extends State<ReaderScreen>
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text(
-                                'Clean A4 symbols · English key hidden',
+                                _syncedMarks.isEmpty
+                                    ? 'Tap ◎ to lock exact word-by-word sync'
+                                    : '${_syncedMarks.length} / ${_page.wordCount} exact words synced',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -443,6 +564,17 @@ class _ReaderScreenState extends State<ReaderScreen>
                                     ?.copyWith(fontSize: 11),
                               ),
                             ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: _syncMode
+                              ? 'Finish Tap-to-Sync'
+                              : 'Tap-to-Sync exact words',
+                          onPressed: _toggleSyncMode,
+                          icon: Icon(
+                            Icons.touch_app_rounded,
+                            size: 21,
+                            color: _syncMode ? const Color(0xFFFFEA00) : null,
                           ),
                         ),
                         if (!_page.isSample)
@@ -491,6 +623,199 @@ class _ReaderScreenState extends State<ReaderScreen>
             ),
           ),
 
+          // 2b. Floating Tap-to-Sync guided calibration bar.
+          if (_syncMode)
+            Positioned(
+              left: 12,
+              right: 12,
+              top: MediaQuery.paddingOf(context).top + 66,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF171B22).withValues(alpha: 0.96),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: const Color(0xFFFFEA00).withValues(alpha: 0.72),
+                        width: 1.4,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.45),
+                          blurRadius: 18,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 7,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    'WORD ${_page.wordCount == 0 ? 0 : _currentIndex + 1}/${_page.wordCount} · TAP SYMBOL:',
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFEA00),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFFEA00)
+                                          .withValues(alpha: 0.22),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: const Color(0xFFFFEA00)
+                                            .withValues(alpha: 0.6),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      activeToken?.displayText ?? '—',
+                                      style: const TextStyle(
+                                        color: Color(0xFFFFF59D),
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  if ((activeToken?.tamilText ?? '').isNotEmpty)
+                                    Text(
+                                      activeToken!.tamilText!,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            for (final preset in const [
+                              ('S', 0.018),
+                              ('M', 0.030),
+                              ('L', 0.048),
+                              ('Phrase', 0.068),
+                            ])
+                              GestureDetector(
+                                onTap: () =>
+                                    setState(() => _stampWidth = preset.$2),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (_stampWidth - preset.$2).abs() <
+                                            0.001
+                                        ? const Color(0xFFFFEA00)
+                                            .withValues(alpha: 0.24)
+                                        : Colors.white.withValues(alpha: 0.08),
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: (_stampWidth - preset.$2).abs() <
+                                              0.001
+                                          ? const Color(0xFFFFEA00)
+                                          : Colors.white24,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    preset.$1,
+                                    style: TextStyle(
+                                      color: (_stampWidth - preset.$2).abs() <
+                                              0.001
+                                          ? const Color(0xFFFFF176)
+                                          : Colors.white70,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: Colors.white70,
+                              ),
+                              onPressed: _undoSyncMark,
+                              child: const Text('Undo',
+                                  style: TextStyle(fontSize: 11.5)),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: Colors.white70,
+                              ),
+                              onPressed: () {
+                                if (_page.wordCount == 0) return;
+                                final nextIdx = (_currentIndex + 1)
+                                    .clamp(0, _page.wordCount - 1);
+                                setState(() {
+                                  _currentIndex = nextIdx;
+                                  _syncRowFromWord(nextIdx);
+                                });
+                              },
+                              child: const Text('Skip',
+                                  style: TextStyle(fontSize: 11.5)),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                foregroundColor: const Color(0xFFFCA5A5),
+                              ),
+                              onPressed: _clearSyncMarks,
+                              child: const Text('Clear',
+                                  style: TextStyle(fontSize: 11.5)),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: AppTheme.visibleGreen,
+                                foregroundColor: const Color(0xFF041D11),
+                              ),
+                              onPressed: _toggleSyncMode,
+                              child: const Text(
+                                'Done',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
           // 3. Subtle focus-mode indicator chip when top bar is hidden.
           if (!_showAppBar)
             Positioned(
@@ -529,66 +854,64 @@ class _ReaderScreenState extends State<ReaderScreen>
               ),
             ),
 
-          // 4. Floating "Peek Word" overlay revealed only while eye button is held.
-          Positioned(
-            left: 20,
-            right: 20,
-            bottom: MediaQuery.paddingOf(context).bottom + 158,
-            child: Center(
-              child: PeekWordOverlay(
-                visible: _isPeeking,
-                token: activeToken,
-                languageMode: _peekLanguageMode,
-              ),
-            ),
-          ),
-
-          // 5. Floating Bottom Playback Dock.
+          // 4 & 5. Bottom dock + Hold-to-Peek stacked cleanly in a single Column
+          // so Peek ALWAYS floats visibly above the dock on every phone screen.
           Positioned(
             left: 14,
             right: 14,
             bottom: MediaQuery.paddingOf(context).bottom + 14,
-            child: Center(
-              child: FloatingPlaybackDock(
-                isPlaying: _isPlaying,
-                currentIndex: _currentIndex,
-                totalWords: _page.wordCount,
-                wpm: widget.ttsService.wpm,
-                isFemaleVoice: widget.ttsService.isFemaleVoiceMode,
-                peekLanguageMode: _peekLanguageMode,
-                onPlayPause: () => widget.ttsService.togglePlayPause(),
-                onPrevious: () => widget.ttsService.stepPrevious(),
-                onNext: () => widget.ttsService.stepNext(),
-                onWpmChanged: (newWpm) async {
-                  await widget.ttsService.setWpm(newWpm);
-                  await widget.storageService.savePreferredWpm(newWpm);
-                  if (mounted) setState(() {});
-                },
-                onToggleVoiceGender: () async {
-                  final next =
-                      widget.ttsService.isFemaleVoiceMode ? 'male' : 'female';
-                  await widget.ttsService.setGenderPreference(next);
-                  await widget.storageService.savePreferredVoiceGender(next);
-                  if (widget.ttsService.selectedVoice != null) {
-                    await widget.storageService
-                        .savePreferredVoice(widget.ttsService.selectedVoice!);
-                  }
-                  if (mounted) setState(() {});
-                },
-                onCyclePeekLanguage: () {
-                  setState(() {
-                    _peekLanguageMode = switch (_peekLanguageMode) {
-                      PeekLanguageMode.both => PeekLanguageMode.english,
-                      PeekLanguageMode.english => PeekLanguageMode.tamil,
-                      PeekLanguageMode.tamil => PeekLanguageMode.both,
-                    };
-                  });
-                },
-                onSeek: (targetIdx) => _onSymbolTapped(targetIdx),
-                onPeekChanged: (peeking) {
-                  setState(() => _isPeeking = peeking);
-                },
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10, left: 6, right: 6),
+                  child: PeekWordOverlay(
+                    visible: _isPeeking,
+                    token: activeToken,
+                    languageMode: _peekLanguageMode,
+                  ),
+                ),
+                FloatingPlaybackDock(
+                  isPlaying: _isPlaying,
+                  currentIndex: _currentIndex,
+                  totalWords: _page.wordCount,
+                  wpm: widget.ttsService.wpm,
+                  isFemaleVoice: widget.ttsService.isFemaleVoiceMode,
+                  peekLanguageMode: _peekLanguageMode,
+                  onPlayPause: () => widget.ttsService.togglePlayPause(),
+                  onPrevious: () => widget.ttsService.stepPrevious(),
+                  onNext: () => widget.ttsService.stepNext(),
+                  onWpmChanged: (newWpm) async {
+                    await widget.ttsService.setWpm(newWpm);
+                    await widget.storageService.savePreferredWpm(newWpm);
+                    if (mounted) setState(() {});
+                  },
+                  onToggleVoiceGender: () async {
+                    final next =
+                        widget.ttsService.isFemaleVoiceMode ? 'male' : 'female';
+                    await widget.ttsService.setGenderPreference(next);
+                    await widget.storageService.savePreferredVoiceGender(next);
+                    if (widget.ttsService.selectedVoice != null) {
+                      await widget.storageService
+                          .savePreferredVoice(widget.ttsService.selectedVoice!);
+                    }
+                    if (mounted) setState(() {});
+                  },
+                  onCyclePeekLanguage: () {
+                    setState(() {
+                      _peekLanguageMode = switch (_peekLanguageMode) {
+                        PeekLanguageMode.both => PeekLanguageMode.english,
+                        PeekLanguageMode.english => PeekLanguageMode.tamil,
+                        PeekLanguageMode.tamil => PeekLanguageMode.both,
+                      };
+                    });
+                  },
+                  onSeek: (targetIdx) => _onSymbolTapped(targetIdx),
+                  onPeekChanged: (peeking) {
+                    setState(() => _isPeeking = peeking);
+                  },
+                ),
+              ],
             ),
           ),
         ],

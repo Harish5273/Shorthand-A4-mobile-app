@@ -288,6 +288,21 @@ class TtsService {
     }
   }
 
+  /// Speaks a single word/phrase immediately during Tap-to-Sync calibration.
+  Future<void> speakSingleWord(String text) async {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    await _applySpeechRate(_wpm.clamp(45, 110));
+    await _applyPitchForGender();
+    try {
+      await _tts.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      await _tts.speak(cleaned);
+    } catch (e) {
+      debugPrint('Single word speak failed: $e');
+    }
+  }
+
   /// Loads the token list for the currently open practice sheet.
   void loadTokens(List<WordToken> tokens, {int initialIndex = 0}) {
     _tokens = tokens;
