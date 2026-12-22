@@ -31,11 +31,15 @@ jobs:
       - name: Run unit tests
         run: flutter test
 
-      - name: Generate missing default launcher icons (if absent)
+      - name: Prepare clean Flutter 3.50+ Android project (avoid .gradle / .gradle.kts conflict)
         run: |
-          if [ ! -d android/app/src/main/res/mipmap-mdpi ]; then
-            flutter create --platforms=android . --org com.shorthanda4 --project-name shorthand_a4_reader
-            git checkout -- android/app/src/main/AndroidManifest.xml android/app/build.gradle android/build.gradle android/settings.gradle android/gradle.properties android/app/src/main/kotlin/com/shorthanda4/reader/MainActivity.kt
+          cp android/app/src/main/AndroidManifest.xml /tmp/AndroidManifest.xml.bak
+          rm -rf android
+          flutter create --platforms=android . --org com.shorthanda4 --project-name shorthand_a4_reader
+          cp /tmp/AndroidManifest.xml.bak android/app/src/main/AndroidManifest.xml
+          # Ensure ML Kit & TTS minimum SDK (21+) inside generated build.gradle.kts
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/g' android/app/build.gradle.kts || true
           fi
 
       - name: Build Release APK
