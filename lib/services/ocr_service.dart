@@ -26,27 +26,42 @@ class OcrService {
   TextRecognizer get _instance =>
       _recognizer ??= TextRecognizer(script: TextRecognitionScript.latin);
 
-  /// Extracts English printed key text from [imagePath], sorts lines in natural
-  /// top-to-bottom reading order, strips dictation markers, and groups Pitman
+  /// Extracts English printed key text from [imagePath], sorts lines adaptively
+  /// using median line height (handles high-res & tilted phone photos without
+  /// scrambling word order), strips dictation markers, and groups Pitman
   /// hyphenated phrases as single tokens.
   Future<OcrResult> recognizeAndClean(String imagePath) async {
     final inputImage = InputImage.fromFilePath(imagePath);
     final recognized = await _instance.processImage(inputImage);
 
-    // Collect all lines and sort top-to-bottom, left-to-right to avoid column scrambling.
     final lines = <TextLine>[];
     for (final block in recognized.blocks) {
-      lines.addAll(block.lines);
+      for (final line in block.lines) {
+        if (line.text.trim().isNotEmpty) {
+          lines.add(line);
+        }
+      }
     }
 
-    lines.sort((a, b) {
-      final dy = a.boundingBox.top - b.boundingBox.top;
-      if (dy.abs() > 14) return dy.compareTo(0);
-      return a.boundingBox.left.compareTo(b.boundingBox.left);
-    });
+    if (lines.isNotEmpty) {
+      // Adaptive row threshold based on median line height so 2400px photos
+      // and slightly tilted textbook pages stay in proper reading order.
+      final heights = lines.map((l) => l.boundingBox.height.abs()).toList()
+        ..sort();
+      final medianH = heights[heights.length ~/ 2];
+      final rowTolerance = (medianH * 0.58).clamp(12.0, 90.0);
+
+      lines.sort((a, b) {
+        final cyA = a.boundingBox.top + a.boundingBox.height * 0.5;
+        final cyB = b.boundingBox.top + b.boundingBox.height * 0.5;
+        final dy = cyA - cyB;
+        if (dy.abs() > rowTolerance) return dy.compareTo(0);
+        return a.boundingBox.left.compareTo(b.boundingBox.left);
+      });
+    }
 
     final rawText = lines.isNotEmpty
-        ? lines.map((l) => l.text).join('\n')
+        ? lines.map((l) => l.text.trim()).join('\n')
         : recognized.text;
 
     final cleanedText = _cleaningService.cleanRawText(rawText);

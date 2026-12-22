@@ -6,24 +6,21 @@ import '../models/symbol_box.dart';
 
 /// Pure-Dart, 100% offline Pitman shorthand outline bounding-box detector.
 ///
-/// Pipeline:
+/// Hardened for real smartphone photos of Pitman Shorthand textbooks:
 /// 1. Converts grayscale ink buffer into a binary ink mask.
-/// 2. Detects and removes horizontal ruled notebook lines while preserving
-///    crossing shorthand strokes (vertical continuity check).
-/// 3. Runs iterative 8-connected component labeling to isolate individual
-///    outlines (ignoring tiny dust speckles).
-/// 4. Merges detached vowel dots/dashes and close outline fragments belonging
-///    to the same symbol.
+/// 2. Detects and removes horizontal ruled notebook lines (including slightly
+///    tilted or broken segments) while preserving crossing shorthand strokes.
+/// 3. Extracts 8-connected components with adaptive speckle filtering and
+///    auto-rejection of book-spine shadows / notebook rings along page edges.
+/// 4. Merges detached vowel dots/dashes and very close outline fragments.
 /// 5. Clusters boxes into reading rows and sorts row-by-row, left-to-right.
-/// 6. Projects pixel coordinates onto normalized A4 sheet coordinates `[0..1]`.
+/// 6. Reconciles detected box count with OCR token count (`alignBoxesToTokens`)
+///    so the moving amber cursor stays locked row-by-row.
 class SymbolDetectionService {
   const SymbolDetectionService();
 
   /// Detects symbol boxes on a cleaned grayscale image buffer where dark
   /// pixels represent ink (`luma < threshold`).
-  ///
-  /// The returned boxes are in normalized coordinates `[0..1]` relative to
-  /// the input image width/height, sorted row-by-row, left-to-right.
   List<SymbolBox> detectBoxesFromGrayscale({
     required Uint8List luma,
     required int width,
@@ -43,9 +40,15 @@ class SymbolDetectionService {
     // 2. Remove horizontal ruled lines without erasing crossing strokes.
     removeHorizontalRuledLines(mask, width, height);
 
-    // 3. Extract 8-connected components.
-    final rawBoxes = _extractComponents(mask, width, height);
+    // 3. Extract 8-connected components with real-photo noise & border filtering.
+    var rawBoxes = _extractComponents(mask, width, height);
     if (rawBoxes.isEmpty) return const [];
+
+    // Cap extreme noise storms so merging stays instantaneous on mobile CPUs.
+    if (rawBoxes.length > 360) {
+      rawBoxes.sort((a, b) => b.area.compareTo(a.area));
+      rawBoxes = rawBoxes.sublist(0, 360);
+    }
 
     // 4. Merge small detached vowel dots/dashes & very close outline parts.
     final merged = _mergeNearbyComponents(rawBoxes, width, height);
@@ -66,8 +69,8 @@ class SymbolDetectionService {
       return SymbolBox(
         left: left,
         top: top,
-        width: math.max(0.008, right - left),
-        height: math.max(0.008, bottom - top),
+        width: math.max(0.010, right - left),
+        height: math.max(0.010, bottom - top),
         rowIndex: b.rowIndex,
         orderIndex: b.orderIndex,
       );
@@ -76,17 +79,14 @@ class SymbolDetectionService {
 
   /// Removes horizontal ruled notebook lines in-place from [mask] (`1` = ink).
   ///
-  /// Uses two passes:
-  /// - Full-row density pass: catches full-width faint or solid ruled lines.
-  /// - Long horizontal run pass: catches slightly broken or partially faded
-  ///   ruled segments spanning at least 26% of image width.
-  ///
-  /// In both passes, pixels that have vertical ink continuity above AND below
-  /// the line band are preserved so crossing shorthand strokes remain intact.
+  /// Uses two passes tuned for real hand-held photos:
+  /// - Full-row density pass (`>= 38%` width).
+  /// - Broken/tilted horizontal run pass (`>= 18%` width).
+  /// Preserves pixels with vertical stroke continuity above & below the rule.
   void removeHorizontalRuledLines(Uint8List mask, int width, int height) {
-    final rowDensityThreshold = (width * 0.50).round();
-    final minRunLength = math.max(24, (width * 0.26).round());
-    final checkSpan = math.max(2, math.min(5, height ~/ 120));
+    final rowDensityThreshold = (width * 0.38).round();
+    final minRunLength = math.max(18, (width * 0.18).round());
+    final checkSpan = math.max(2, math.min(6, height ~/ 110));
 
     final rowsToClean = List<bool>.filled(height, false);
     for (int y = 0; y < height; y++) {
@@ -100,7 +100,6 @@ class SymbolDetectionService {
       }
     }
 
-    // Clear dense full-width rows while protecting crossing strokes.
     for (int y = 0; y < height; y++) {
       if (!rowsToClean[y]) continue;
       final rowOffset = y * width;
@@ -112,7 +111,6 @@ class SymbolDetectionService {
       }
     }
 
-    // Second pass: erase long thin horizontal runs (handles tilted/broken rules).
     for (int y = 0; y < height; y++) {
       final rowOffset = y * width;
       int x = 0;
@@ -182,9 +180,12 @@ class SymbolDetectionService {
     final boxes = <_PixelBox>[];
     final queue = ListQueue<int>();
 
-    final minArea = math.max(6, (width * height) ~/ 180000);
-    final maxBoxW = (width * 0.72).round();
-    final maxBoxH = (height * 0.35).round();
+    // Adaptive minimum speckle area scales sensibly with photo resolution.
+    final minArea = ((width * height) ~/ 55000).clamp(6, 110);
+    final maxBoxW = (width * 0.65).round();
+    final maxBoxH = (height * 0.25).round();
+    final edgeBandX = (width * 0.03).round();
+    final edgeBandY = (height * 0.025).round();
 
     for (int y = 0; y < height; y++) {
       final rowOffset = y * width;
@@ -229,11 +230,16 @@ class SymbolDetectionService {
         final bw = maxX - minX + 1;
         final bh = maxY - minY + 1;
 
-        // Ignore tiny noise dust specks and huge page borders/margins.
         if (area < minArea) continue;
         if (bw > maxBoxW && bh > maxBoxH) continue;
-        if (bh <= 2 && bw > width * 0.20) continue; // residual thin line
-        if (bw <= 2 && bh > height * 0.25) continue; // vertical page margin
+        if (bh <= 3 && bw > width * 0.16) continue; // residual horizontal rule
+        if (bw <= 3 && bh > height * 0.18) continue; // vertical page margin line
+
+        // Reject dark book-spine shadows / notebook rings hugging page edges.
+        final touchesSideEdge = minX <= edgeBandX || maxX >= width - edgeBandX;
+        final touchesTopBotEdge = minY <= edgeBandY || maxY >= height - edgeBandY;
+        if (touchesSideEdge && bh > height * 0.14) continue;
+        if (touchesTopBotEdge && bw > width * 0.30) continue;
 
         boxes.add(_PixelBox(
           minX: minX.toDouble(),
@@ -249,7 +255,7 @@ class SymbolDetectionService {
   }
 
   /// Merges detached Pitman vowel dots, dashes, and close fragments into
-  /// their parent outline using union-find-like iterative merging.
+  /// their parent outline.
   List<_PixelBox> _mergeNearbyComponents(
     List<_PixelBox> boxes,
     int width,
@@ -259,16 +265,19 @@ class SymbolDetectionService {
 
     final heights = boxes.map((b) => b.height).toList()..sort();
     final medianH = heights[heights.length ~/ 2];
-    final smallThreshold = math.max(8.0, medianH * 0.55);
-    final gapX = math.max(4.0, width * 0.011);
-    final gapY = math.max(4.0, math.min(height * 0.014, medianH * 0.65));
+    final smallThreshold = math.max(8.0, medianH * 0.60);
+    final gapX = math.max(4.0, width * 0.013);
+    final gapY = math.max(4.0, math.min(height * 0.016, medianH * 0.72));
 
-    // Copy to mutable working list.
-    final working = List<_PixelBox>.from(boxes);
+    final working = List<_PixelBox>.from(boxes)
+      ..sort((a, b) => a.minY.compareTo(b.minY));
+
     bool mergedAny = true;
+    int passes = 0;
 
-    while (mergedAny) {
+    while (mergedAny && passes < 12) {
       mergedAny = false;
+      passes++;
       for (int i = 0; i < working.length; i++) {
         final a = working[i];
         final aIsSmall =
@@ -276,20 +285,22 @@ class SymbolDetectionService {
 
         for (int j = i + 1; j < working.length; j++) {
           final b = working[j];
+          // Early exit because list is sorted by minY.
+          if (b.minY - a.maxY > gapY * 1.8) break;
+
           final bIsSmall =
               b.width < smallThreshold && b.height < smallThreshold;
 
-          final allowGapX = (aIsSmall || bIsSmall) ? gapX * 1.65 : gapX * 0.55;
-          final allowGapY = (aIsSmall || bIsSmall) ? gapY * 1.45 : gapY * 0.45;
+          final allowGapX = (aIsSmall || bIsSmall) ? gapX * 1.7 : gapX * 0.6;
+          final allowGapY = (aIsSmall || bIsSmall) ? gapY * 1.5 : gapY * 0.45;
 
           if (_boxesWithinGap(a, b, allowGapX, allowGapY)) {
             working[i] = a.merge(b);
             working.removeAt(j);
             mergedAny = true;
-            break;
+            j--;
           }
         }
-        if (mergedAny) break;
       }
     }
 
@@ -348,6 +359,95 @@ class SymbolDetectionService {
       }
     }
     return result;
+  }
+
+  /// Reconciles detected outline [boxes] so their count matches [targetCount]
+  /// (OCR token count) while preserving row-by-row reading order:
+  /// - Too many boxes → merges the closest adjacent pair on the same row.
+  /// - Too few boxes → splits the widest box into two halves on its row.
+  List<SymbolBox> alignBoxesToTokens(
+    List<SymbolBox> boxes,
+    int targetCount,
+  ) {
+    if (targetCount <= 0) return boxes;
+    if (boxes.isEmpty) return buildFallbackGrid(targetCount);
+    if (boxes.length == targetCount) return boxes;
+
+    final working = List<SymbolBox>.from(boxes);
+
+    // 1. Merge closest same-row neighbors when detector over-segmented strokes.
+    while (working.length > targetCount && working.length > 1) {
+      int bestIdx = 0;
+      double bestScore = double.infinity;
+
+      for (int i = 0; i < working.length - 1; i++) {
+        final a = working[i];
+        final b = working[i + 1];
+        final sameRowPenalty = a.rowIndex == b.rowIndex ? 0.0 : 10.0;
+        final gap = math.max(0.0, b.left - a.right);
+        final combinedW = math.max(a.right, b.right) - math.min(a.left, b.left);
+        final score = sameRowPenalty + gap * 1.4 + combinedW * 0.25;
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+
+      final a = working[bestIdx];
+      final b = working[bestIdx + 1];
+      final left = math.min(a.left, b.left);
+      final top = math.min(a.top, b.top);
+      final right = math.max(a.right, b.right);
+      final bottom = math.max(a.bottom, b.bottom);
+
+      working[bestIdx] = SymbolBox(
+        left: left,
+        top: top,
+        width: right - left,
+        height: bottom - top,
+        rowIndex: a.rowIndex,
+        orderIndex: bestIdx,
+      );
+      working.removeAt(bestIdx + 1);
+    }
+
+    // 2. Split widest box when strokes touched or slightly merged together.
+    while (working.length < targetCount) {
+      int widestIdx = 0;
+      double widestW = -1;
+      for (int i = 0; i < working.length; i++) {
+        if (working[i].width > widestW) {
+          widestW = working[i].width;
+          widestIdx = i;
+        }
+      }
+      final w = working[widestIdx];
+      final halfW = w.width * 0.5;
+      working[widestIdx] = SymbolBox(
+        left: w.left,
+        top: w.top,
+        width: math.max(0.010, halfW - 0.002),
+        height: w.height,
+        rowIndex: w.rowIndex,
+        orderIndex: widestIdx,
+      );
+      working.insert(
+        widestIdx + 1,
+        SymbolBox(
+          left: w.left + halfW + 0.002,
+          top: w.top,
+          width: math.max(0.010, halfW - 0.002),
+          height: w.height,
+          rowIndex: w.rowIndex,
+          orderIndex: widestIdx + 1,
+        ),
+      );
+    }
+
+    return List<SymbolBox>.generate(
+      working.length,
+      (i) => working[i].copyWith(orderIndex: i),
+    );
   }
 
   /// Projects normalized boxes from a cropped left-half image into normalized

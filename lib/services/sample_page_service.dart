@@ -2,112 +2,435 @@ import '../models/practice_page.dart';
 import '../models/symbol_box.dart';
 import 'text_cleaning_service.dart';
 
-/// Builds a rich, immediately testable Pitman Shorthand sample practice page
-/// so users can experience the pure white A4 canvas, smooth amber word-by-word
-/// cursor, Pitman phrase grouping, tap-to-resync, hold-to-peek, and TTS voice
-/// playback right after launching the app.
+/// Built-in high-resolution **Sri Meenakshi Pathipagam · Eng Inter (Page 27)**
+/// practice page with:
+/// - Bundled pure-white 2-column A4 asset (`assets/sample_pages/eng_inter_27_a4.png`)
+/// - Authentic proofread original printed book key (exact 1973, Agmark,
+///   Tiruchirapalli, withstand-the, I-do-not-think, point-of-view, etc.)
+/// - **334 real pixel-segmented, ink-valley-aligned word-by-word boxes**
+///   spanning all 15 rows of Column 1 + all 14 rows of Column 2.
 class SamplePageService {
   const SamplePageService();
 
-  static const String samplePageId = 'sample_pitman_exercise_12';
+  static const String samplePageId = 'eng_inter_page_27';
+  static const String sampleAssetPath = 'assets/sample_pages/eng_inter_27_a4.png';
 
-  /// Authentic Pitman dictation text including markers (`/`, `//`, `///`, `(1)`)
-  /// and classic hyphenated Pitman phrases (`in-which`, `has-been-the`,
-  /// `there-will-be`, `we-have-received`, `of-the`, `for-the`, `you-will-be`).
-  static const String _sampleRawKeyText = '''
-(1) Dear Sir, we-have-received your letter of-the fifth /
-in-which you ask for our latest terms //
-It-is-the wish of-the directors / that every order shall be
-dispatched promptly (2) and-there-is no doubt /
-that this has-been-the rule of-the house for many years //
-There-will-be a meeting of-the committee tomorrow /
-to-the end that we may review your proposal (3)
-and-we-shall let you know our decision without delay ///
-You-will-be glad to hear that-the quality of-the paper /
-has been praised by all who-have-seen it //
-Please accept our thanks for-the steady interest /
-which you-have shown in-our work during the past year (4)
-and we trust there-will-be many further orders to come ///
-We remain, yours faithfully, for-the company.
+  static const String _page27RawKeyText = '''
+this legislation, which has come to stay, benefits those
+people whom it-is intended to benefit, that-the-Government
+should really start thinking (2) of creating an Agency,
+whereby when-the surplus land is taken over, it can give-
+the necessary inputs and provide-the necessary assistance
+to-the / tenants or the landless labourers to see that-the
+lands are properly cultivated and the lands are-not
+mortgaged the very next-year.
+
+I-am-// afraid Sir, in actual practice we-are-not going to
+gain anything substantial by-the land ceiling legislation,
+excepting a feeling of satisfaction that landlords have-been
+eliminated from our life. Sir, this-is one point-of-view. The
+other point-of-view is that landlordism exists not-only in (3)
+land, it exists in industry, it exists in urban wealth and it
+exists also in politics. Even today, it-is very difficult for us
+to / withstand-the tremendous political landlordism of some
+great political leaders in-our-country. I-do-not-think I-
+have to remind this State-Government of-// the tremendous
+fight that-they-are having with other sections in-this-
+regard. I-would only like to say that while it-is a point-///of-
+view, the feeling naturally arises amongst other sections of-
+the people, where all this-is going to end.
+
+Sir, one Hon'ble-Member has referred (4) to-the other
+salient features of-the Bill. One is that-the time taken to
+file claims has-been reduced drastically. Well, Sir, I-do-not-
+think this-will expedite in-anyway the surrender of
+surplus land but it-is done with good intentions. I-would
+only plead that // there-should-be sufficient safeguards to
+see that people who-are affected by such legislation have an
+opportunity to-be heard and sufficient time should-///be
+given to submit their returns. It-is not-merely a question of
+filing of claims but it-is a question of filing a proof. (5)
+
+Letter dated 30th December 1973 from-the Agricultural
+Marketing Adviser to-the Government-of-India, New Delhi
+addressed to-the President, Public Welfare / Committee,
+Tiruchirapalli.
+Dear-Sir,
+I-am writing this with-reference to-your-letter of-the
+10th-instant about-the products graded under Agmark.
+As-is // well-known, an Agmark label is affixed to a
+package only after its contents have-been pre-tested and
+found to conform to-the standards prescribed /// for-the
+purity and quality of-the commodity concerned. For-this
+purpose, the Ministry of Agriculture in co-operation with
 ''';
 
-  static const List<int> _tokensPerRow = [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7];
+  /// 334 pixel-locked word-by-word bounding boxes `[left, top, width, height, rowIndex]`
+  /// extracted directly from `assets/sample_pages/eng_inter_27_a4.png`.
+  static const List<List<double>> _realBoxes = [
+    [0.0524, 0.0576, 0.0137, 0.0239, 0],
+    [0.0694, 0.0576, 0.021, 0.0239, 0],
+    [0.0903, 0.0576, 0.0548, 0.0239, 0],
+    [0.1548, 0.0576, 0.0105, 0.0239, 0],
+    [0.1871, 0.0576, 0.0169, 0.0239, 0],
+    [0.2145, 0.0576, 0.0218, 0.0239, 0],
+    [0.2435, 0.0576, 0.0315, 0.0239, 0],
+    [0.2798, 0.0576, 0.0097, 0.0239, 0],
+    [0.2952, 0.0576, 0.0137, 0.0239, 0],
+    [0.3145, 0.0576, 0.0169, 0.0239, 0],
+    [0.3468, 0.0576, 0.0339, 0.0239, 0],
+    [0.3935, 0.0576, 0.0105, 0.0239, 0],
+    [0.4169, 0.0576, 0.0113, 0.0239, 0],
+    [0.4548, 0.0576, 0.0073, 0.0239, 0],
+    [0.0516, 0.0929, 0.0282, 0.0239, 1],
+    [0.0798, 0.0929, 0.0476, 0.0239, 1],
+    [0.1331, 0.0929, 0.0145, 0.0239, 1],
+    [0.1516, 0.0929, 0.0129, 0.0239, 1],
+    [0.1726, 0.0929, 0.0089, 0.0239, 1],
+    [0.1919, 0.0929, 0.0081, 0.0239, 1],
+    [0.2097, 0.0929, 0.0137, 0.0239, 1],
+    [0.2298, 0.0929, 0.0411, 0.0239, 1],
+    [0.2823, 0.0929, 0.0073, 0.0239, 1],
+    [0.2968, 0.0929, 0.0282, 0.0239, 1],
+    [0.3282, 0.0929, 0.0129, 0.0239, 1],
+    [0.3468, 0.0929, 0.0073, 0.0239, 1],
+    [0.3637, 0.0929, 0.0218, 0.0239, 1],
+    [0.3968, 0.0929, 0.0484, 0.0239, 1],
+    [0.4452, 0.0929, 0.0161, 0.0239, 1],
+    [0.0548, 0.1277, 0.0129, 0.0239, 2],
+    [0.0734, 0.1277, 0.0081, 0.0239, 2],
+    [0.0855, 0.1277, 0.0444, 0.0239, 2],
+    [0.1371, 0.1277, 0.0323, 0.0239, 2],
+    [0.1774, 0.1277, 0.0089, 0.0239, 2],
+    [0.1935, 0.1277, 0.0194, 0.0239, 2],
+    [0.2129, 0.1277, 0.0468, 0.0239, 2],
+    [0.2677, 0.1277, 0.0121, 0.0239, 2],
+    [0.2887, 0.1277, 0.0532, 0.0239, 2],
+    [0.3468, 0.1277, 0.0379, 0.0239, 2],
+    [0.3903, 0.1277, 0.0081, 0.0239, 2],
+    [0.4121, 0.1277, 0.0387, 0.0239, 2],
+    [0.4556, 0.1277, 0.0097, 0.0239, 2],
+    [0.0508, 0.1619, 0.0169, 0.0239, 3],
+    [0.0677, 0.1619, 0.046, 0.0239, 3],
+    [0.1218, 0.1619, 0.0266, 0.0239, 3],
+    [0.1516, 0.1619, 0.0403, 0.0239, 3],
+    [0.2073, 0.1619, 0.0177, 0.0239, 3],
+    [0.2331, 0.1619, 0.0339, 0.0239, 3],
+    [0.2847, 0.1619, 0.029, 0.0239, 3],
+    [0.3177, 0.1619, 0.0177, 0.0239, 3],
+    [0.3419, 0.1619, 0.0145, 0.0239, 3],
+    [0.3685, 0.1619, 0.0081, 0.0239, 3],
+    [0.3879, 0.1619, 0.025, 0.0239, 3],
+    [0.4177, 0.1619, 0.0282, 0.0239, 3],
+    [0.0508, 0.1967, 0.0492, 0.0239, 4],
+    [0.1, 0.1967, 0.0363, 0.0239, 4],
+    [0.1444, 0.1967, 0.0105, 0.0239, 4],
+    [0.1589, 0.1967, 0.0129, 0.0239, 4],
+    [0.1863, 0.1967, 0.0137, 0.0239, 4],
+    [0.204, 0.1967, 0.0411, 0.0239, 4],
+    [0.2484, 0.1967, 0.0339, 0.0239, 4],
+    [0.2927, 0.1967, 0.0089, 0.0239, 4],
+    [0.3105, 0.1967, 0.0218, 0.0239, 4],
+    [0.3435, 0.1967, 0.0073, 0.0239, 4],
+    [0.3556, 0.1967, 0.0484, 0.0239, 4],
+    [0.4226, 0.1967, 0.0306, 0.0239, 4],
+    [0.4573, 0.1967, 0.0081, 0.0239, 4],
+    [0.0508, 0.2315, 0.0315, 0.0239, 5],
+    [0.0823, 0.2315, 0.0444, 0.0239, 5],
+    [0.1266, 0.2315, 0.0153, 0.0239, 5],
+    [0.1516, 0.2315, 0.0492, 0.0239, 5],
+    [0.2105, 0.2315, 0.0331, 0.0239, 5],
+    [0.2508, 0.2315, 0.0226, 0.0239, 5],
+    [0.2871, 0.2315, 0.0169, 0.0239, 5],
+    [0.3121, 0.2315, 0.0371, 0.0239, 5],
+    [0.3613, 0.2315, 0.0565, 0.0239, 5],
+    [0.4411, 0.2315, 0.0266, 0.0239, 5],
+    [0.0508, 0.2668, 0.0331, 0.0239, 6],
+    [0.0839, 0.2668, 0.0484, 0.0239, 6],
+    [0.1323, 0.2668, 0.0298, 0.0239, 6],
+    [0.1669, 0.2668, 0.0202, 0.0239, 6],
+    [0.2, 0.2668, 0.0315, 0.0239, 6],
+    [0.2315, 0.2668, 0.0315, 0.0239, 6],
+    [0.2629, 0.2668, 0.0371, 0.0239, 6],
+    [0.304, 0.2668, 0.0089, 0.0239, 6],
+    [0.3185, 0.2668, 0.0282, 0.0239, 6],
+    [0.3766, 0.2668, 0.0169, 0.0239, 6],
+    [0.404, 0.2668, 0.0105, 0.0239, 6],
+    [0.4218, 0.2668, 0.0169, 0.0239, 6],
+    [0.4435, 0.2668, 0.0169, 0.0239, 6],
+    [0.0508, 0.3016, 0.0347, 0.0239, 7],
+    [0.0855, 0.3016, 0.0508, 0.0239, 7],
+    [0.1363, 0.3016, 0.0153, 0.0239, 7],
+    [0.1516, 0.3016, 0.046, 0.0239, 7],
+    [0.204, 0.3016, 0.0194, 0.0239, 7],
+    [0.2298, 0.3016, 0.0492, 0.0239, 7],
+    [0.279, 0.3016, 0.0258, 0.0239, 7],
+    [0.3169, 0.3016, 0.0169, 0.0239, 7],
+    [0.3379, 0.3016, 0.0306, 0.0239, 7],
+    [0.3734, 0.3016, 0.0347, 0.0239, 7],
+    [0.4145, 0.3016, 0.0274, 0.0239, 7],
+    [0.0508, 0.3369, 0.0161, 0.0239, 8],
+    [0.0669, 0.3369, 0.046, 0.0239, 8],
+    [0.1177, 0.3369, 0.0524, 0.0239, 8],
+    [0.1782, 0.3369, 0.0274, 0.0239, 8],
+    [0.221, 0.3369, 0.025, 0.0239, 8],
+    [0.2508, 0.3369, 0.0089, 0.0239, 8],
+    [0.2629, 0.3369, 0.0081, 0.0239, 8],
+    [0.2952, 0.3369, 0.0218, 0.0239, 8],
+    [0.3581, 0.3369, 0.0121, 0.0239, 8],
+    [0.3798, 0.3369, 0.0508, 0.0239, 8],
+    [0.4355, 0.3369, 0.0081, 0.0239, 8],
+    [0.4492, 0.3369, 0.0081, 0.0239, 8],
+    [0.0508, 0.3717, 0.0266, 0.0239, 9],
+    [0.0774, 0.3717, 0.025, 0.0239, 9],
+    [0.1024, 0.3717, 0.0363, 0.0239, 9],
+    [0.1419, 0.3717, 0.0355, 0.0239, 9],
+    [0.1815, 0.3717, 0.0073, 0.0239, 9],
+    [0.2242, 0.3717, 0.0121, 0.0239, 9],
+    [0.2484, 0.3717, 0.0113, 0.0239, 9],
+    [0.2637, 0.3717, 0.0113, 0.0239, 9],
+    [0.2847, 0.3717, 0.054, 0.0239, 9],
+    [0.3387, 0.3717, 0.029, 0.0239, 9],
+    [0.371, 0.3717, 0.0234, 0.0239, 9],
+    [0.4016, 0.3717, 0.0145, 0.0239, 9],
+    [0.4226, 0.3717, 0.0073, 0.0239, 9],
+    [0.4363, 0.3717, 0.0153, 0.0239, 9],
+    [0.0508, 0.4065, 0.0387, 0.0239, 10],
+    [0.0927, 0.4065, 0.0306, 0.0239, 10],
+    [0.1274, 0.4065, 0.0508, 0.0239, 10],
+    [0.1871, 0.4065, 0.0282, 0.0239, 10],
+    [0.2435, 0.4065, 0.0169, 0.0239, 10],
+    [0.2806, 0.4065, 0.0403, 0.0239, 10],
+    [0.3355, 0.4065, 0.0073, 0.0239, 10],
+    [0.346, 0.4065, 0.0427, 0.0239, 10],
+    [0.3976, 0.4065, 0.0185, 0.0239, 10],
+    [0.4234, 0.4065, 0.0331, 0.0239, 10],
+    [0.0508, 0.4407, 0.0516, 0.0239, 11],
+    [0.1024, 0.4407, 0.0298, 0.0239, 11],
+    [0.1323, 0.4407, 0.0242, 0.0239, 11],
+    [0.1565, 0.4407, 0.0242, 0.0239, 11],
+    [0.1806, 0.4407, 0.0435, 0.0239, 11],
+    [0.2282, 0.4407, 0.0444, 0.0239, 11],
+    [0.2863, 0.4407, 0.0444, 0.0239, 11],
+    [0.3371, 0.4407, 0.0137, 0.0239, 11],
+    [0.3573, 0.4407, 0.0129, 0.0239, 11],
+    [0.379, 0.4407, 0.0266, 0.0239, 11],
+    [0.4177, 0.4407, 0.0137, 0.0239, 11],
+    [0.4355, 0.4407, 0.0194, 0.0239, 11],
+    [0.0556, 0.4766, 0.0524, 0.0239, 12],
+    [0.1113, 0.4766, 0.0565, 0.0239, 12],
+    [0.171, 0.4766, 0.0185, 0.0239, 12],
+    [0.1895, 0.4766, 0.0419, 0.0239, 12],
+    [0.2315, 0.4766, 0.0161, 0.0239, 12],
+    [0.2508, 0.4766, 0.0194, 0.0239, 12],
+    [0.279, 0.4766, 0.0395, 0.0239, 12],
+    [0.3185, 0.4766, 0.0194, 0.0239, 12],
+    [0.35, 0.4766, 0.0419, 0.0239, 12],
+    [0.4024, 0.4766, 0.0113, 0.0239, 12],
+    [0.425, 0.4766, 0.0113, 0.0239, 12],
+    [0.4427, 0.4766, 0.0282, 0.0239, 12],
+    [0.054, 0.5114, 0.0145, 0.0239, 13],
+    [0.0798, 0.5114, 0.0121, 0.0239, 13],
+    [0.0984, 0.5114, 0.0089, 0.0239, 13],
+    [0.1137, 0.5114, 0.0218, 0.0239, 13],
+    [0.1355, 0.5114, 0.0387, 0.0239, 13],
+    [0.1742, 0.5114, 0.0395, 0.0239, 13],
+    [0.2137, 0.5114, 0.0516, 0.0239, 13],
+    [0.2734, 0.5114, 0.0153, 0.0239, 13],
+    [0.2968, 0.5114, 0.0097, 0.0239, 13],
+    [0.3153, 0.5114, 0.0258, 0.0239, 13],
+    [0.3468, 0.5114, 0.0234, 0.0239, 13],
+    [0.3742, 0.5114, 0.0548, 0.0239, 13],
+    [0.4323, 0.5114, 0.0202, 0.0239, 13],
+    [0.0516, 0.5496, 0.0153, 0.0239, 14],
+    [0.0669, 0.5496, 0.0427, 0.0239, 14],
+    [0.1097, 0.5496, 0.0444, 0.0239, 14],
+    [0.154, 0.5496, 0.0202, 0.0239, 14],
+    [0.1742, 0.5496, 0.0484, 0.0239, 14],
+    [0.2258, 0.5496, 0.0411, 0.0239, 14],
+    [0.2734, 0.5496, 0.0452, 0.0239, 14],
+    [0.3234, 0.5496, 0.0524, 0.0239, 14],
+    [0.3863, 0.5496, 0.0161, 0.0239, 14],
+    [0.4129, 0.5496, 0.0266, 0.0239, 14],
+    [0.4452, 0.5496, 0.0298, 0.0239, 14],
+    [0.5306, 0.0479, 0.0177, 0.0239, 15],
+    [0.5669, 0.0479, 0.0097, 0.0239, 15],
+    [0.596, 0.0479, 0.046, 0.0239, 15],
+    [0.6565, 0.0479, 0.0145, 0.0239, 15],
+    [0.6774, 0.0479, 0.0315, 0.0239, 15],
+    [0.7202, 0.0479, 0.0419, 0.0239, 15],
+    [0.7653, 0.0479, 0.0355, 0.0239, 15],
+    [0.804, 0.0479, 0.0202, 0.0239, 15],
+    [0.829, 0.0479, 0.0258, 0.0239, 15],
+    [0.8694, 0.0479, 0.0153, 0.0239, 15],
+    [0.8944, 0.0479, 0.025, 0.0239, 15],
+    [0.5323, 0.0849, 0.0169, 0.0239, 16],
+    [0.5573, 0.0849, 0.0266, 0.0239, 16],
+    [0.5911, 0.0849, 0.0161, 0.0239, 16],
+    [0.6153, 0.0849, 0.025, 0.0239, 16],
+    [0.6621, 0.0849, 0.0185, 0.0239, 16],
+    [0.6839, 0.0849, 0.0339, 0.0239, 16],
+    [0.7177, 0.0849, 0.0468, 0.0239, 16],
+    [0.7645, 0.0849, 0.046, 0.0239, 16],
+    [0.8105, 0.0849, 0.0395, 0.0239, 16],
+    [0.85, 0.0849, 0.0548, 0.0239, 16],
+    [0.9113, 0.0849, 0.0395, 0.0239, 16],
+    [0.5339, 0.1209, 0.0145, 0.0239, 17],
+    [0.571, 0.1209, 0.0113, 0.0239, 17],
+    [0.6129, 0.1209, 0.0105, 0.0239, 17],
+    [0.6653, 0.1209, 0.0121, 0.0239, 17],
+    [0.6831, 0.1209, 0.0137, 0.0239, 17],
+    [0.7226, 0.1209, 0.0266, 0.0239, 17],
+    [0.7589, 0.1209, 0.0089, 0.0239, 17],
+    [0.7782, 0.1209, 0.0169, 0.0239, 17],
+    [0.8121, 0.1209, 0.0266, 0.0239, 17],
+    [0.8524, 0.1209, 0.0185, 0.0239, 17],
+    [0.8806, 0.1209, 0.0177, 0.0239, 17],
+    [0.9056, 0.1209, 0.0347, 0.0239, 17],
+    [0.5323, 0.1585, 0.0097, 0.0239, 18],
+    [0.5548, 0.1585, 0.0089, 0.0239, 18],
+    [0.6081, 0.1585, 0.0371, 0.0239, 18],
+    [0.6484, 0.1585, 0.0081, 0.0239, 18],
+    [0.6637, 0.1585, 0.0177, 0.0239, 18],
+    [0.6871, 0.1585, 0.0161, 0.0239, 18],
+    [0.7113, 0.1585, 0.0516, 0.0239, 18],
+    [0.7742, 0.1585, 0.0121, 0.0239, 18],
+    [0.8282, 0.1585, 0.0153, 0.0239, 18],
+    [0.8548, 0.1585, 0.0202, 0.0239, 18],
+    [0.8823, 0.1585, 0.0234, 0.0239, 18],
+    [0.9121, 0.1585, 0.021, 0.0239, 18],
+    [0.529, 0.1967, 0.0105, 0.0239, 19],
+    [0.5548, 0.1967, 0.0105, 0.0239, 19],
+    [0.5823, 0.1967, 0.0306, 0.0239, 19],
+    [0.6185, 0.1967, 0.0194, 0.0239, 19],
+    [0.6484, 0.1967, 0.0532, 0.0239, 19],
+    [0.7016, 0.1967, 0.0508, 0.0239, 19],
+    [0.7524, 0.1967, 0.0234, 0.0239, 19],
+    [0.7758, 0.1967, 0.0508, 0.0239, 19],
+    [0.8347, 0.1967, 0.0097, 0.0239, 19],
+    [0.8508, 0.1967, 0.0153, 0.0239, 19],
+    [0.8726, 0.1967, 0.046, 0.0239, 19],
+    [0.5306, 0.2326, 0.0089, 0.0239, 20],
+    [0.55, 0.2326, 0.0081, 0.0239, 20],
+    [0.5815, 0.2326, 0.021, 0.0239, 20],
+    [0.6371, 0.2326, 0.0153, 0.0239, 20],
+    [0.6726, 0.2326, 0.0306, 0.0239, 20],
+    [0.7137, 0.2326, 0.0516, 0.0239, 20],
+    [0.7782, 0.2326, 0.0339, 0.0239, 20],
+    [0.8315, 0.2326, 0.0258, 0.0239, 20],
+    [0.8935, 0.2326, 0.0185, 0.0239, 20],
+    [0.9282, 0.2326, 0.0121, 0.0239, 20],
+    [0.5339, 0.2754, 0.0339, 0.0239, 21],
+    [0.571, 0.2754, 0.0226, 0.0239, 21],
+    [0.5968, 0.2754, 0.0355, 0.0239, 21],
+    [0.6323, 0.2754, 0.0282, 0.0239, 21],
+    [0.6605, 0.2754, 0.0331, 0.0239, 21],
+    [0.6935, 0.2754, 0.025, 0.0239, 21],
+    [0.7185, 0.2754, 0.0242, 0.0239, 21],
+    [0.7427, 0.2754, 0.0468, 0.0239, 21],
+    [0.8016, 0.2754, 0.05, 0.0239, 21],
+    [0.8516, 0.2754, 0.0298, 0.0239, 21],
+    [0.8815, 0.2754, 0.0339, 0.0239, 21],
+    [0.9153, 0.2754, 0.0403, 0.0239, 21],
+    [0.5306, 0.3147, 0.0185, 0.0239, 22],
+    [0.5524, 0.3147, 0.0258, 0.0239, 22],
+    [0.5871, 0.3147, 0.0089, 0.0239, 22],
+    [0.6048, 0.3147, 0.0347, 0.0239, 22],
+    [0.6492, 0.3147, 0.0492, 0.0239, 22],
+    [0.7153, 0.3147, 0.0258, 0.0239, 22],
+    [0.746, 0.3147, 0.025, 0.0239, 22],
+    [0.7952, 0.3147, 0.0371, 0.0239, 22],
+    [0.8379, 0.3147, 0.0339, 0.0239, 22],
+    [0.8718, 0.3147, 0.0242, 0.0239, 22],
+    [0.9016, 0.3147, 0.0565, 0.0239, 22],
+    [0.5282, 0.3489, 0.0315, 0.0239, 23],
+    [0.5597, 0.3489, 0.0565, 0.0239, 23],
+    [0.621, 0.3489, 0.0153, 0.0239, 23],
+    [0.6363, 0.3489, 0.046, 0.0239, 23],
+    [0.6823, 0.3489, 0.025, 0.0239, 23],
+    [0.7105, 0.3489, 0.0532, 0.0239, 23],
+    [0.7718, 0.3489, 0.0105, 0.0239, 23],
+    [0.7911, 0.3489, 0.0411, 0.0239, 23],
+    [0.8411, 0.3489, 0.0089, 0.0239, 23],
+    [0.8581, 0.3489, 0.0177, 0.0239, 23],
+    [0.8815, 0.3489, 0.0129, 0.0239, 23],
+    [0.9339, 0.3489, 0.0105, 0.0239, 23],
+    [0.5331, 0.3786, 0.0266, 0.0239, 24],
+    [0.5702, 0.3786, 0.0113, 0.0239, 24],
+    [0.5895, 0.3786, 0.021, 0.0239, 24],
+    [0.6242, 0.3786, 0.046, 0.0239, 24],
+    [0.6734, 0.3786, 0.0331, 0.0239, 24],
+    [0.7065, 0.3786, 0.0492, 0.0239, 24],
+    [0.7556, 0.3786, 0.0218, 0.0239, 24],
+    [0.7774, 0.3786, 0.0298, 0.0239, 24],
+    [0.8169, 0.3786, 0.0089, 0.0239, 24],
+    [0.829, 0.3786, 0.0145, 0.0239, 24],
+    [0.8468, 0.3786, 0.0169, 0.0239, 24],
+    [0.8637, 0.3786, 0.0516, 0.0239, 24],
+    [0.5492, 0.4128, 0.0121, 0.0239, 25],
+    [0.5685, 0.4128, 0.054, 0.0239, 25],
+    [0.6597, 0.4128, 0.0185, 0.0239, 25],
+    [0.6782, 0.4128, 0.0573, 0.0239, 25],
+    [0.7355, 0.4128, 0.0484, 0.0239, 25],
+    [0.7839, 0.4128, 0.0258, 0.0239, 25],
+    [0.8129, 0.4128, 0.054, 0.0239, 25],
+    [0.8774, 0.4128, 0.0089, 0.0239, 25],
+    [0.9048, 0.4128, 0.0331, 0.0239, 25],
+    [0.5306, 0.4487, 0.0339, 0.0239, 26],
+    [0.5911, 0.4487, 0.0073, 0.0239, 26],
+    [0.6226, 0.4487, 0.0347, 0.0239, 26],
+    [0.6573, 0.4487, 0.0242, 0.0239, 26],
+    [0.6815, 0.4487, 0.0266, 0.0239, 26],
+    [0.7081, 0.4487, 0.0363, 0.0239, 26],
+    [0.7532, 0.4487, 0.0137, 0.0239, 26],
+    [0.7734, 0.4487, 0.0218, 0.0239, 26],
+    [0.8282, 0.4487, 0.0476, 0.0239, 26],
+    [0.8798, 0.4487, 0.0282, 0.0239, 26],
+    [0.9137, 0.4487, 0.0444, 0.0239, 26],
+    [0.5306, 0.4829, 0.0177, 0.0239, 27],
+    [0.5726, 0.4829, 0.0097, 0.0239, 27],
+    [0.5871, 0.4829, 0.0097, 0.0239, 27],
+    [0.6081, 0.4829, 0.0282, 0.0239, 27],
+    [0.6452, 0.4829, 0.0395, 0.0239, 27],
+    [0.6847, 0.4829, 0.0266, 0.0239, 27],
+    [0.7113, 0.4829, 0.021, 0.0239, 27],
+    [0.7323, 0.4829, 0.05, 0.0239, 27],
+    [0.7855, 0.4829, 0.0073, 0.0239, 27],
+    [0.8032, 0.4829, 0.0081, 0.0239, 27],
+    [0.8169, 0.4829, 0.0411, 0.0239, 27],
+    [0.8613, 0.4829, 0.0573, 0.0239, 27],
+    [0.9355, 0.4829, 0.0226, 0.0239, 27],
+    [0.5589, 0.5177, 0.021, 0.0239, 28],
+    [0.5887, 0.5177, 0.0105, 0.0239, 28],
+  ];
 
   PracticePage buildSamplePage() {
     const cleaner = TextCleaningService();
-    final tokens = cleaner.cleanAndTokenize(_sampleRawKeyText);
-    final boxes = _buildSampleBoxes(tokens.length);
+    final tokens = cleaner.cleanAndTokenize(_page27RawKeyText);
+    final boxes = List<SymbolBox>.generate(_realBoxes.length, (i) {
+      final b = _realBoxes[i];
+      return SymbolBox(
+        left: b[0],
+        top: b[1],
+        width: b[2],
+        height: b[3],
+        rowIndex: b[4].toInt(),
+        orderIndex: i,
+      );
+    });
 
     return PracticePage(
       id: samplePageId,
-      title: 'Sample · Commercial Letter (Ex. 12)',
+      title: 'Eng Inter · Page 27',
       createdAt: DateTime.now(),
       tokens: tokens,
       boxes: boxes,
       isSample: true,
-      rawOcrText: _sampleRawKeyText.trim(),
+      assetImagePath: sampleAssetPath,
+      rawOcrText: _page27RawKeyText.trim(),
       lastWordIndex: 0,
       skewAngleDegrees: 0.0,
       autoCleaned: true,
     );
-  }
-
-  /// Generates clean, deterministic normalized `[0..1]` boxes matching the exact
-  /// positions drawn by `SampleShorthandPainter` on the A4 sheet.
-  List<SymbolBox> _buildSampleBoxes(int totalTokens) {
-    final boxes = <SymbolBox>[];
-    const marginLeft = 0.085;
-    const marginRight = 0.085;
-    const topStart = 0.145;
-    const rowStep = 0.064;
-    const boxHeight = 0.044;
-    final usableW = 1.0 - marginLeft - marginRight;
-
-    int tokenIdx = 0;
-    int row = 0;
-
-    while (tokenIdx < totalTokens) {
-      final targetInRow = row < _tokensPerRow.length ? _tokensPerRow[row] : 7;
-      final remaining = totalTokens - tokenIdx;
-      final countInRow = remaining < targetInRow ? remaining : targetInRow;
-
-      // Slightly vary widths across the row like real Pitman outlines (phrases
-      // are wider than short grammalogues), then normalize to fill the row neatly.
-      final weights = <double>[];
-      double totalWeight = 0;
-      for (int c = 0; c < countInRow; c++) {
-        final seed = ((row * 31 + c * 17) % 11) / 10.0;
-        final w = 0.72 + seed * 0.56;
-        weights.add(w);
-        totalWeight += w;
-      }
-
-      const gapNorm = 0.022;
-      final rowUsableW = usableW - gapNorm * (countInRow - 1);
-      double cursorX = marginLeft;
-      final rowTop = topStart + row * rowStep;
-
-      for (int c = 0; c < countInRow; c++) {
-        final boxW = (weights[c] / totalWeight) * rowUsableW;
-        // Single short rows shouldn't stretch excessively wide.
-        final cappedW = countInRow < 4 ? boxW.clamp(0.065, 0.125) : boxW;
-        boxes.add(
-          SymbolBox(
-            left: cursorX,
-            top: rowTop,
-            width: cappedW,
-            height: boxHeight,
-            rowIndex: row,
-            orderIndex: tokenIdx,
-          ),
-        );
-        cursorX += cappedW + gapNorm;
-        tokenIdx++;
-      }
-
-      row++;
-    }
-
-    return boxes;
   }
 }

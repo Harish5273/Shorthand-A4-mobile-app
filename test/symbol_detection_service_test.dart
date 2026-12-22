@@ -80,5 +80,23 @@ void main() {
         expect(box.bottom, lessThanOrEqualTo(1.0));
       }
     });
+
+    test('alignBoxesToTokens merges extra fragments down to exact token count', () {
+      final boxes = detector.buildFallbackGrid(8);
+      final aligned = detector.alignBoxesToTokens(boxes, 5);
+      expect(aligned.length, equals(5));
+      for (int i = 0; i < aligned.length; i++) {
+        expect(aligned[i].orderIndex, equals(i));
+      }
+    });
+
+    test('alignBoxesToTokens splits widest boxes up to exact token count', () {
+      final boxes = detector.buildFallbackGrid(4);
+      final aligned = detector.alignBoxesToTokens(boxes, 7);
+      expect(aligned.length, equals(7));
+      for (int i = 0; i < aligned.length; i++) {
+        expect(aligned[i].orderIndex, equals(i));
+      }
+    });
   });
 }

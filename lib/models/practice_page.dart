@@ -11,6 +11,7 @@ class PracticePage {
     required this.boxes,
     this.isSample = false,
     this.a4ImagePath,
+    this.assetImagePath,
     this.thumbnailPath,
     this.rawOcrText = '',
     this.lastWordIndex = 0,
@@ -25,6 +26,7 @@ class PracticePage {
   final List<SymbolBox> boxes;
   final bool isSample;
   final String? a4ImagePath;
+  final String? assetImagePath;
   final String? thumbnailPath;
   final String rawOcrText;
   final int lastWordIndex;
@@ -55,6 +57,7 @@ class PracticePage {
     List<SymbolBox>? boxes,
     bool? isSample,
     String? a4ImagePath,
+    String? assetImagePath,
     String? thumbnailPath,
     String? rawOcrText,
     int? lastWordIndex,
@@ -69,6 +72,7 @@ class PracticePage {
       boxes: boxes ?? this.boxes,
       isSample: isSample ?? this.isSample,
       a4ImagePath: a4ImagePath ?? this.a4ImagePath,
+      assetImagePath: assetImagePath ?? this.assetImagePath,
       thumbnailPath: thumbnailPath ?? this.thumbnailPath,
       rawOcrText: rawOcrText ?? this.rawOcrText,
       lastWordIndex: lastWordIndex ?? this.lastWordIndex,
@@ -85,6 +89,7 @@ class PracticePage {
         'boxes': boxes.map((b) => b.toJson()).toList(),
         'isSample': isSample,
         'a4ImagePath': a4ImagePath,
+        'assetImagePath': assetImagePath,
         'thumbnailPath': thumbnailPath,
         'rawOcrText': rawOcrText,
         'lastWordIndex': lastWordIndex,
@@ -105,6 +110,7 @@ class PracticePage {
           .toList(),
       isSample: (json['isSample'] as bool?) ?? false,
       a4ImagePath: json['a4ImagePath'] as String?,
+      assetImagePath: json['assetImagePath'] as String?,
       thumbnailPath: json['thumbnailPath'] as String?,
       rawOcrText: (json['rawOcrText'] as String?) ?? '',
       lastWordIndex: (json['lastWordIndex'] as num?)?.toInt() ?? 0,

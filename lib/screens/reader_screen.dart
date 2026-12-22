@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../app/app_theme.dart';
 import '../models/practice_page.dart';
 import '../services/storage_service.dart';
+import '../services/symbol_detection_service.dart';
+import '../services/text_cleaning_service.dart';
 import '../services/tts_service.dart';
 import '../widgets/a4_sheet_canvas.dart';
 import '../widgets/floating_playback_dock.dart';
@@ -24,11 +26,13 @@ class ReaderScreen extends StatefulWidget {
     required this.page,
     required this.storageService,
     required this.ttsService,
+    this.initialShowGuides = false,
   });
 
   final PracticePage page;
   final StorageService storageService;
   final TtsService ttsService;
+  final bool initialShowGuides;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -44,11 +48,12 @@ class _ReaderScreenState extends State<ReaderScreen>
   );
   Animation<Matrix4>? _panAnimation;
 
+  late PracticePage _page = widget.page;
   late int _currentIndex;
   bool _isPlaying = false;
   bool _showAppBar = true;
   bool _isPeeking = false;
-  bool _showBoxGuides = false;
+  late bool _showBoxGuides = widget.initialShowGuides;
   PeekLanguageMode _peekLanguageMode = PeekLanguageMode.both;
 
   // Cached viewport & A4 sheet layout sizes for smooth auto-panning.
@@ -72,7 +77,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     });
 
     final tts = widget.ttsService;
-    tts.loadTokens(widget.page.tokens, initialIndex: _currentIndex);
+    tts.loadTokens(_page.tokens, initialIndex: _currentIndex);
     tts.onWordIndexChanged = _handleWordIndexChanged;
     tts.onPlaybackStateChanged = _handlePlaybackStateChanged;
     tts.onCompleted = _handlePlaybackCompleted;
@@ -84,8 +89,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     widget.ttsService.onPlaybackStateChanged = null;
     widget.ttsService.onCompleted = null;
     widget.ttsService.pause();
-    if (!widget.page.isSample) {
-      widget.storageService.updateLastWordIndex(widget.page.id, _currentIndex);
+    if (!_page.isSample) {
+      widget.storageService.updateLastWordIndex(_page.id, _currentIndex);
     }
     _panAnimController.dispose();
     _transformController.dispose();
@@ -117,8 +122,8 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<void> _onSymbolTapped(int index) async {
     HapticFeedback.selectionClick();
     await widget.ttsService.jumpToIndex(index, resumeIfPlaying: true);
-    if (!widget.page.isSample) {
-      widget.storageService.updateLastWordIndex(widget.page.id, index);
+    if (!_page.isSample) {
+      widget.storageService.updateLastWordIndex(_page.id, index);
     }
   }
 
@@ -149,9 +154,99 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// Automatically pans the `InteractiveViewer` so the active shorthand symbol
   /// stays comfortably visible above the floating bottom dock without altering
   /// the user's current zoom level.
+  Future<void> _openEditKeySheet() async {
+    await widget.ttsService.pause();
+    if (!mounted) return;
+    final controller = TextEditingController(
+      text: _page.rawOcrText.isNotEmpty
+          ? _page.rawOcrText
+          : _page.tokens.map((t) => t.displayText).join(' '),
+    );
+    final updatedRaw = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Edit OCR Key', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+              'Fix misread English words or remove headers. Keep hyphens for Pitman phrases.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller,
+              maxLines: 7,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.amberCursor,
+                      foregroundColor: const Color(0xFF1A1400),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(controller.text),
+                    child: const Text('Save & Align'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+    if (updatedRaw == null || !mounted) return;
+    final newTokens = const TextCleaningService().cleanAndTokenize(updatedRaw);
+    if (newTokens.isEmpty) return;
+
+    final newBoxes = const SymbolDetectionService()
+        .alignBoxesToTokens(_page.boxes, newTokens.length);
+    final updated = _page.copyWith(
+      rawOcrText: updatedRaw,
+      tokens: newTokens,
+      boxes: newBoxes,
+      lastWordIndex: 0,
+    );
+    if (!updated.isSample) {
+      await widget.storageService.upsertPage(updated);
+    }
+    widget.ttsService.loadTokens(updated.tokens, initialIndex: 0);
+    setState(() {
+      _page = updated;
+      _currentIndex = 0;
+    });
+  }
+
   void _ensureActiveSymbolVisible(int index) {
     if (_viewportSize == Size.zero) return;
-    final box = widget.page.boxForIndex(index);
+    final box = _page.boxForIndex(index);
     if (box == null) return;
 
     final matrix = _transformController.value.clone();
@@ -233,7 +328,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeToken = widget.page.tokenForIndex(_currentIndex);
+    final activeToken = _page.tokenForIndex(_currentIndex);
 
     return Scaffold(
       backgroundColor: isDark ? AppTheme.darkDesk : AppTheme.lightDesk,
@@ -270,10 +365,11 @@ class _ReaderScreenState extends State<ReaderScreen>
                     child: Padding(
                       padding: _sheetPadding,
                       child: A4SheetCanvas(
-                        page: widget.page,
+                        page: _page,
                         currentIndex: _currentIndex,
                         width: _sheetWidth,
                         showBoxGuides: _showBoxGuides,
+                        showCursorBox: false,
                         onSymbolTapped: _onSymbolTapped,
                         onBackgroundTapped: _toggleFocusMode,
                       ),
@@ -342,7 +438,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                                 style: Theme.of(context).textTheme.titleMedium,
                               ),
                               Text(
-                                'English key hidden · Tap any outline to resync',
+                                'Clean A4 symbols · English key hidden',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -353,6 +449,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                             ],
                           ),
                         ),
+                        if (!_page.isSample)
+                          IconButton(
+                            tooltip: 'Edit OCR key',
+                            onPressed: _openEditKeySheet,
+                            icon: const Icon(Icons.edit_note_rounded, size: 22),
+                          ),
                         IconButton(
                           tooltip: _showBoxGuides
                               ? 'Hide outline guides'
@@ -451,7 +553,7 @@ class _ReaderScreenState extends State<ReaderScreen>
               child: FloatingPlaybackDock(
                 isPlaying: _isPlaying,
                 currentIndex: _currentIndex,
-                totalWords: widget.page.wordCount,
+                totalWords: _page.wordCount,
                 wpm: widget.ttsService.wpm,
                 isFemaleVoice: widget.ttsService.isFemaleVoiceMode,
                 peekLanguageMode: _peekLanguageMode,

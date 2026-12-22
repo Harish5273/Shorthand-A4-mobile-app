@@ -412,7 +412,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                           .titleMedium,
                                     ),
                                     Text(
-                                      '${_samplePage.wordCount} tokens · Pitman phrases & word-by-word cursor',
+                                      'Eng Inter · Page 27 (${_samplePage.wordCount} tokens)',
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall,

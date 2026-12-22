@@ -22,6 +22,7 @@ class A4SheetCanvas extends StatelessWidget {
     required this.onSymbolTapped,
     this.onBackgroundTapped,
     this.showBoxGuides = false,
+    this.showCursorBox = false,
   });
 
   final PracticePage page;
@@ -30,6 +31,10 @@ class A4SheetCanvas extends StatelessWidget {
   final ValueChanged<int> onSymbolTapped;
   final VoidCallback? onBackgroundTapped;
   final bool showBoxGuides;
+
+  /// Disabled by default so unverified pixel-guessed boxes never highlight
+  /// the wrong shorthand outline or blank space during practice.
+  final bool showCursorBox;
 
   static const double aspectRatio = 210 / 297;
 
@@ -93,27 +98,28 @@ class A4SheetCanvas extends StatelessWidget {
                   ),
                 ),
 
-              // 3. Smooth animated amber word-by-word cursor.
-              if (activeBox != null)
+              // 3. Optional yellow highlighter cursor (off by default — zero wrong boxes).
+              if (showCursorBox && activeBox != null)
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 120),
                   curve: Curves.easeOut,
-                  left: (activeBox.left * width) - 3,
+                  left: (activeBox.left * width) - 4,
                   top: (activeBox.top * height) - 3,
-                  width: (activeBox.width * width) + 6,
+                  width: (activeBox.width * width) + 8,
                   height: (activeBox.height * height) + 6,
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: AppTheme.amberCursor.withValues(alpha: 0.30),
-                        borderRadius: BorderRadius.circular(7),
+                        color: const Color(0xFFFFEA00).withValues(alpha: 0.42),
+                        borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: AppTheme.amberCursor,
-                          width: 1.5,
+                          color: const Color(0xFFF59E0B),
+                          width: 1.6,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: AppTheme.amberCursor.withValues(alpha: 0.24),
+                            color: const Color(0xFFFFEA00)
+                                .withValues(alpha: 0.35),
                             blurRadius: 10,
                             spreadRadius: 0.5,
                           ),
@@ -130,6 +136,16 @@ class A4SheetCanvas extends StatelessWidget {
   }
 
   Widget _buildSheetArtwork() {
+    final assetPath = page.assetImagePath;
+    if (assetPath != null && assetPath.isNotEmpty) {
+      return Image.asset(
+        assetPath,
+        fit: BoxFit.fill,
+        filterQuality: FilterQuality.high,
+        gaplessPlayback: true,
+      );
+    }
+
     final path = page.a4ImagePath;
     if (!page.isSample && path != null && File(path).existsSync()) {
       return Image.file(

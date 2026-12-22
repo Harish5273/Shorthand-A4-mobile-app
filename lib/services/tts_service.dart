@@ -439,6 +439,7 @@ class TtsService {
     final token = _tokens[safe];
     try {
       await _tts.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 45));
       if (gen != _utteranceGeneration || !_isPlaying) return;
       await _applySpeechRate(_wpm);
       await _applyPitchForGender();

@@ -164,6 +164,10 @@ class RecentPageCard extends StatelessWidget {
   }
 
   Widget _buildThumbnail() {
+    final assetPath = page.assetImagePath;
+    if (assetPath != null && assetPath.isNotEmpty) {
+      return Image.asset(assetPath, fit: BoxFit.cover);
+    }
     final thumb = page.thumbnailPath;
     if (!page.isSample && thumb != null && File(thumb).existsSync()) {
       return Image.file(File(thumb), fit: BoxFit.cover);

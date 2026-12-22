@@ -77,5 +77,27 @@ void main() {
       expect(tokens[1].tamilText, equals('உங்கள்'));
       expect(tokens[2].tamilText, equals('கடிதம்'));
     });
+
+    test('cleans real Sri Meenaksi Pathipagam Eng Inter page patterns', () {
+      const raw = '''
+Sri Meenaksi Pathipagam, Madurai (97918 39598)   27   Eng Inter
+that-the-Government should start thinking (2)
+I-am-// afraid Sir, I-do-/ not-think
+this point-///of-view in-this-
+regard should-///be given.
+''';
+      final tokens = service.cleanAndTokenize(raw);
+      final displays = tokens.map((t) => t.displayText).toList();
+
+      expect(displays, contains('that-the-Government'));
+      expect(displays, contains('I-am'));
+      expect(displays, contains('afraid'));
+      expect(displays, contains('point-of-view'));
+      expect(displays, contains('in-this-regard'));
+      expect(displays, contains('should-be'));
+      expect(displays.join(' ').toLowerCase(), isNot(contains('meenaksi')));
+      expect(displays.join(' ').toLowerCase(), isNot(contains('pathipagam')));
+      expect(displays, isNot(contains('27')));
+    });
   });
 }
