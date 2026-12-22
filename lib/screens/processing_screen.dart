@@ -7,12 +7,10 @@ import 'package:uuid/uuid.dart';
 import '../app/app_theme.dart';
 import '../app/routes.dart';
 import '../models/practice_page.dart';
-import '../models/symbol_box.dart';
 import '../models/word_token.dart';
 import '../services/image_processing_service.dart';
 import '../services/ocr_service.dart';
 import '../services/storage_service.dart';
-import '../services/symbol_detection_service.dart';
 import '../services/text_cleaning_service.dart';
 import '../services/tts_service.dart';
 import '../widgets/skeleton_shimmer.dart';
@@ -54,8 +52,6 @@ class ProcessingScreen extends StatefulWidget {
 class _ProcessingScreenState extends State<ProcessingScreen> {
   final ImageProcessingService _imageService = const ImageProcessingService();
   final OcrService _ocrService = OcrService();
-  final SymbolDetectionService _detectionService =
-      const SymbolDetectionService();
   final TextCleaningService _cleaningService = const TextCleaningService();
 
   int _activeStep = 0;
@@ -63,15 +59,13 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   String? _ocrWarning;
 
   PracticePage? _readyPage;
-  List<SymbolBox> _rawDetectedBoxes = const [];
-  int _rawDetectedCount = 0;
   late final TextEditingController _ocrEditController = TextEditingController();
 
   static const _steps = [
     'Deskewing & cleaning paper to pure white A4',
-    'Removing ruled lines & detecting outlines',
+    'Preparing crisp shorthand symbols sheet',
     'Running offline OCR & Pitman phrase mapping',
-    'Aligning boxes & saving A4 sheet locally',
+    'Saving clean A4 sheet locally',
   ];
 
   @override
@@ -147,48 +141,19 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
           rawOcrText = fallbackOcr.rawText;
         } catch (secondErr) {
           ocrWarn = 'Offline OCR could not read text ($secondErr). '
-              'Tap Edit Key below to paste or type the English text.';
+              'Tap Review / Edit Key Text below to paste or type the English text.';
         }
       }
 
       if (tokens.isEmpty && ocrWarn == null) {
         ocrWarn =
-            'No printed English text detected on the right half. Try adjusting the split bar or tap Edit Key to type it.';
+            'No printed English text detected on the right half. Try adjusting the split bar or tap Review / Edit Key Text to type it.';
       }
 
       if (!mounted) return;
       setState(() => _activeStep = 3);
 
-      // Store raw detected boxes for live re-alignment if user edits OCR text.
-      _rawDetectedBoxes = artifacts.detectedBoxes;
-      _rawDetectedCount = artifacts.detectedBoxes.length;
-
-      // Gracefully handle empty OCR or zero detected boxes.
-      if (tokens.isEmpty && _rawDetectedBoxes.isNotEmpty) {
-        tokens = List<WordToken>.generate(
-          _rawDetectedBoxes.length,
-          (i) => WordToken(
-            index: i,
-            displayText: 'Outline ${i + 1}',
-            spokenText: 'outline ${i + 1}',
-          ),
-        );
-      }
-
-      if (tokens.isEmpty && _rawDetectedBoxes.isEmpty) {
-        throw StateError(
-          'Could not detect outlines or English text. Try rotating the photo, '
-          'improving lighting, and dragging the divider between the two halves.',
-        );
-      }
-
-      // Align detected boxes 1:1 with OCR tokens row-by-row.
-      final alignedBoxes = _detectionService.alignBoxesToTokens(
-        _rawDetectedBoxes,
-        tokens.length,
-      );
-
-      // Save A4 image, thumbnail & metadata locally.
+      // Save A4 image, thumbnail & metadata locally (Clean A4 mode — zero wrong boxes).
       final pageId = const Uuid().v4();
       final paths = await widget.storageService.savePageImages(
         pageId: pageId,
@@ -202,7 +167,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
         title: _buildDefaultTitle(now),
         createdAt: now,
         tokens: tokens,
-        boxes: alignedBoxes,
+        boxes: const [],
         isSample: false,
         a4ImagePath: paths.a4Path,
         thumbnailPath: paths.thumbnailPath,
@@ -296,7 +261,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
                     ),
                     onPressed: () =>
                         Navigator.of(context).pop(_ocrEditController.text),
-                    child: const Text('Save & Re-Align'),
+                    child: const Text('Save Key'),
                   ),
                 ),
               ],
@@ -310,14 +275,10 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     final newTokens = _cleaningService.cleanAndTokenize(updatedRaw);
     if (newTokens.isEmpty) return;
 
-    final reAlignedBoxes = _detectionService.alignBoxesToTokens(
-      _rawDetectedBoxes,
-      newTokens.length,
-    );
     final updatedPage = page.copyWith(
       rawOcrText: updatedRaw,
       tokens: newTokens,
-      boxes: reAlignedBoxes,
+      boxes: const [],
       lastWordIndex: 0,
     );
     await widget.storageService.upsertPage(updatedPage);
@@ -376,8 +337,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   }
 
   Widget _buildReviewView(BuildContext context, PracticePage page) {
-    final diff = (_rawDetectedCount - page.wordCount).abs();
-    final isGreatMatch = _ocrWarning == null && diff <= 5 && _rawDetectedCount > 0;
+    final isGreatMatch = _ocrWarning == null && page.wordCount > 0;
     final a4File = page.a4ImagePath != null ? File(page.a4ImagePath!) : null;
 
     return Container(

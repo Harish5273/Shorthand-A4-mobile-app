@@ -23,6 +23,10 @@ class A4SheetCanvas extends StatelessWidget {
     this.onBackgroundTapped,
     this.showBoxGuides = false,
     this.showCursorBox = false,
+    this.showYellowHighlighter = true,
+    this.activeRowBand,
+    this.rulerNormY = 0.08,
+    this.onRulerDragged,
   });
 
   final PracticePage page;
@@ -35,6 +39,14 @@ class A4SheetCanvas extends StatelessWidget {
   /// Disabled by default so unverified pixel-guessed boxes never highlight
   /// the wrong shorthand outline or blank space during practice.
   final bool showCursorBox;
+
+  /// Displays a translucent glowing yellow highlighter strip on the current
+  /// shorthand line (snapped to verified row bands when available, or as a
+  /// smooth draggable reading ruler on scanned photos).
+  final bool showYellowHighlighter;
+  final Rect? activeRowBand;
+  final double rulerNormY;
+  final ValueChanged<double>? onRulerDragged;
 
   static const double aspectRatio = 210 / 297;
 
@@ -89,7 +101,85 @@ class A4SheetCanvas extends StatelessWidget {
               // 1. Pure white A4 shorthand image or procedural sample sheet.
               _buildSheetArtwork(),
 
-              // 2. Optional subtle symbol detection box guides.
+              // 2. Clean Yellow Line Highlighter (snaps to real row bands when
+              //    available; otherwise acts as a smooth draggable reading ruler).
+              if (showYellowHighlighter && activeRowBand != null)
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOut,
+                  left: activeRowBand!.left * width,
+                  top: activeRowBand!.top * height,
+                  width: activeRowBand!.width * width,
+                  height: activeRowBand!.height * height,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEA00).withValues(alpha: 0.36),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.90),
+                          width: 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFFEA00)
+                                .withValues(alpha: 0.42),
+                            blurRadius: 12,
+                            spreadRadius: 0.5,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+
+              if (showYellowHighlighter && activeRowBand == null)
+                Positioned(
+                  left: width * 0.03,
+                  right: width * 0.03,
+                  top: (rulerNormY * height - height * 0.017)
+                      .clamp(4.0, height - height * 0.034 - 4.0),
+                  height: (height * 0.034).clamp(18.0, 42.0),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragUpdate: (details) {
+                      final next = (rulerNormY + (details.delta.dy / height))
+                          .clamp(0.03, 0.96);
+                      onRulerDragged?.call(next);
+                    },
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEA00).withValues(alpha: 0.32),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.85),
+                          width: 1.4,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFFFEA00)
+                                .withValues(alpha: 0.34),
+                            blurRadius: 10,
+                          ),
+                        ],
+                      ),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          width: 14,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFB45309).withValues(alpha: 0.7),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+
+              // 3. Optional subtle symbol detection box guides.
               if (showBoxGuides)
                 CustomPaint(
                   painter: _BoxGuidesPainter(
@@ -165,7 +255,9 @@ class A4SheetCanvas extends StatelessWidget {
   }
 
   void _handleTap(Offset localPosition, Size size) {
-    if (page.boxes.isEmpty) {
+    // In Clean A4 mode (no verified boxes shown), tapping toggles Focus Mode
+    // instead of jumping TTS to an inaccurate pixel-guessed box.
+    if ((!showBoxGuides && !showCursorBox) || page.boxes.isEmpty) {
       onBackgroundTapped?.call();
       return;
     }

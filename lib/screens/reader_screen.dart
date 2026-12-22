@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import '../app/app_theme.dart';
 import '../models/practice_page.dart';
 import '../services/storage_service.dart';
-import '../services/symbol_detection_service.dart';
 import '../services/text_cleaning_service.dart';
 import '../services/tts_service.dart';
 import '../widgets/a4_sheet_canvas.dart';
@@ -16,9 +15,8 @@ import '../widgets/voice_selector_sheet.dart';
 /// - Pure white A4 sheet (exact `210:297` ratio) floating over the Studio Desk.
 /// - Pinch-to-zoom & pan inside [InteractiveViewer].
 /// - Smooth 120ms animated amber highlight cursor synced with offline TTS.
-/// - Automatic pan/scroll keeping the active shorthand outline comfortably in view.
-/// - Tap-to-Resync jumps cursor & dictation immediately to any outline.
-/// - Focus Mode toggles top app bar on tapping open sheet margins/background.
+/// - Clean A4 sheet view with zero guessed box overlays or wrong jumps.
+/// - Focus Mode toggles top app bar on tapping the sheet/background.
 /// - Floating glassmorphic Bottom Playback Dock with Hold-to-Peek English word.
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({
@@ -53,13 +51,14 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _isPlaying = false;
   bool _showAppBar = true;
   bool _isPeeking = false;
-  late bool _showBoxGuides = widget.initialShowGuides;
+  bool _showYellowHighlighter = true;
+  double _rulerNormY = 0.08;
+  int _activeRowIndex = 0;
+  late final List<Rect> _rowBands = _buildRowBands(widget.page);
   PeekLanguageMode _peekLanguageMode = PeekLanguageMode.both;
 
-  // Cached viewport & A4 sheet layout sizes for smooth auto-panning.
-  Size _viewportSize = Size.zero;
+  // Cached A4 sheet layout sizes.
   double _sheetWidth = 360;
-  double _sheetHeight = 360 / A4SheetCanvas.aspectRatio;
   EdgeInsets _sheetPadding = const EdgeInsets.fromLTRB(16, 76, 16, 196);
 
   @override
@@ -68,6 +67,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     _currentIndex = widget.page.wordCount == 0
         ? 0
         : widget.page.lastWordIndex.clamp(0, widget.page.wordCount - 1);
+    _syncRowFromWord(_currentIndex);
 
     _panAnimController.addListener(() {
       final anim = _panAnimation;
@@ -97,10 +97,50 @@ class _ReaderScreenState extends State<ReaderScreen>
     super.dispose();
   }
 
+  /// Collapses verified pixel-locked boxes (e.g. Eng Inter Page 27) into
+  /// clean full-column horizontal row bands so the yellow highlighter glides
+  /// line-by-line with zero wrong word splits or blank-space boxes.
+  List<Rect> _buildRowBands(PracticePage page) {
+    if (page.boxes.isEmpty) return const [];
+    final grouped = <int, List<Rect>>{};
+    for (final b in page.boxes) {
+      grouped.putIfAbsent(b.rowIndex, () => <Rect>[]).add(
+            Rect.fromLTWH(b.left, b.top, b.width, b.height),
+          );
+    }
+    final keys = grouped.keys.toList()..sort();
+    final bands = <Rect>[];
+    for (final r in keys) {
+      final rects = grouped[r]!;
+      double minL = 1.0, minT = 1.0, maxB = 0.0;
+      for (final rc in rects) {
+        if (rc.left < minL) minL = rc.left;
+        if (rc.top < minT) minT = rc.top;
+        if (rc.bottom > maxB) maxB = rc.bottom;
+      }
+      final isLeftCol = minL < 0.50;
+      final left = (minL - 0.008).clamp(0.0, 1.0);
+      final right = isLeftCol ? 0.472 : 0.962;
+      final top = (minT - 0.002).clamp(0.0, 1.0);
+      final bottom = (maxB + 0.002).clamp(top + 0.01, 1.0);
+      bands.add(Rect.fromLTRB(left, top, right, bottom));
+    }
+    return bands;
+  }
+
+  void _syncRowFromWord(int wordIndex) {
+    if (_rowBands.isEmpty || _page.wordCount == 0) return;
+    _activeRowIndex = ((wordIndex / _page.wordCount) * _rowBands.length)
+        .floor()
+        .clamp(0, _rowBands.length - 1);
+  }
+
   void _handleWordIndexChanged(int index) {
     if (!mounted) return;
-    setState(() => _currentIndex = index);
-    _ensureActiveSymbolVisible(index);
+    setState(() {
+      _currentIndex = index;
+      _syncRowFromWord(index);
+    });
   }
 
   void _handlePlaybackStateChanged() {
@@ -151,9 +191,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     _panAnimController.forward(from: 0);
   }
 
-  /// Automatically pans the `InteractiveViewer` so the active shorthand symbol
-  /// stays comfortably visible above the floating bottom dock without altering
-  /// the user's current zoom level.
+  /// Opens the offline OCR key editor so the user can fix misread words.
   Future<void> _openEditKeySheet() async {
     await widget.ttsService.pause();
     if (!mounted) return;
@@ -212,7 +250,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                       foregroundColor: const Color(0xFF1A1400),
                     ),
                     onPressed: () => Navigator.of(context).pop(controller.text),
-                    child: const Text('Save & Align'),
+                    child: const Text('Save Key'),
                   ),
                 ),
               ],
@@ -226,73 +264,22 @@ class _ReaderScreenState extends State<ReaderScreen>
     final newTokens = const TextCleaningService().cleanAndTokenize(updatedRaw);
     if (newTokens.isEmpty) return;
 
-    final newBoxes = const SymbolDetectionService()
-        .alignBoxesToTokens(_page.boxes, newTokens.length);
     final updated = _page.copyWith(
       rawOcrText: updatedRaw,
       tokens: newTokens,
-      boxes: newBoxes,
+      boxes: const [],
       lastWordIndex: 0,
     );
     if (!updated.isSample) {
       await widget.storageService.upsertPage(updated);
     }
     widget.ttsService.loadTokens(updated.tokens, initialIndex: 0);
-    setState(() {
-      _page = updated;
-      _currentIndex = 0;
-    });
-  }
-
-  void _ensureActiveSymbolVisible(int index) {
-    if (_viewportSize == Size.zero) return;
-    final box = _page.boxForIndex(index);
-    if (box == null) return;
-
-    final matrix = _transformController.value.clone();
-    final scale = matrix.getMaxScaleOnAxis();
-    final tx = matrix.storage[12];
-    final ty = matrix.storage[13];
-
-    // Symbol rect in child (untransformed InteractiveViewer) coordinates.
-    final childLeft = _sheetPadding.left + box.left * _sheetWidth;
-    final childTop = _sheetPadding.top + box.top * _sheetHeight;
-    final childW = box.width * _sheetWidth;
-    final childH = box.height * _sheetHeight;
-
-    // Transformed screen coordinates inside the viewport.
-    final screenLeft = childLeft * scale + tx;
-    final screenRight = (childLeft + childW) * scale + tx;
-    final screenTop = childTop * scale + ty;
-    final screenBottom = (childTop + childH) * scale + ty;
-
-    // Comfortable viewing band avoiding top bar & bottom playback dock.
-    final safeTop = _showAppBar ? 92.0 : 40.0;
-    final safeBottom = _viewportSize.height - 210.0;
-    const safeLeft = 24.0;
-    final safeRight = _viewportSize.width - 24.0;
-
-    double deltaX = 0;
-    double deltaY = 0;
-
-    if (screenTop < safeTop) {
-      deltaY = safeTop - screenTop + 26;
-    } else if (screenBottom > safeBottom) {
-      deltaY = safeBottom - screenBottom - 26;
+    if (mounted) {
+      setState(() {
+        _page = updated;
+        _currentIndex = 0;
+      });
     }
-
-    if (screenLeft < safeLeft) {
-      deltaX = safeLeft - screenLeft + 18;
-    } else if (screenRight > safeRight) {
-      deltaX = safeRight - screenRight - 18;
-    }
-
-    if (deltaX.abs() < 4 && deltaY.abs() < 4) return;
-
-    final target = matrix.clone();
-    target.storage[12] += deltaX;
-    target.storage[13] += deltaY;
-    _animateTransformTo(target);
   }
 
   void _openVoiceSelector() {
@@ -338,13 +325,11 @@ class _ReaderScreenState extends State<ReaderScreen>
           Positioned.fill(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
                 final horizontalMargin =
                     constraints.maxWidth > 700 ? 48.0 : 14.0;
                 final maxSheetW =
                     (constraints.maxWidth - horizontalMargin * 2).clamp(240.0, 860.0);
                 _sheetWidth = maxSheetW;
-                _sheetHeight = _sheetWidth / A4SheetCanvas.aspectRatio;
                 _sheetPadding = EdgeInsets.fromLTRB(
                   (constraints.maxWidth - _sheetWidth) * 0.5,
                   MediaQuery.paddingOf(context).top + 74,
@@ -368,8 +353,19 @@ class _ReaderScreenState extends State<ReaderScreen>
                         page: _page,
                         currentIndex: _currentIndex,
                         width: _sheetWidth,
-                        showBoxGuides: _showBoxGuides,
+                        showBoxGuides: false,
                         showCursorBox: false,
+                        showYellowHighlighter: _showYellowHighlighter,
+                        activeRowBand: _rowBands.isEmpty
+                            ? null
+                            : _rowBands[_activeRowIndex.clamp(
+                                0,
+                                _rowBands.length - 1,
+                              )],
+                        rulerNormY: _rulerNormY,
+                        onRulerDragged: (nextY) {
+                          setState(() => _rulerNormY = nextY);
+                        },
                         onSymbolTapped: _onSymbolTapped,
                         onBackgroundTapped: _toggleFocusMode,
                       ),
@@ -456,19 +452,22 @@ class _ReaderScreenState extends State<ReaderScreen>
                             icon: const Icon(Icons.edit_note_rounded, size: 22),
                           ),
                         IconButton(
-                          tooltip: _showBoxGuides
-                              ? 'Hide outline guides'
-                              : 'Show outline guides',
+                          tooltip: _showYellowHighlighter
+                              ? 'Hide yellow highlighter'
+                              : 'Show yellow highlighter',
                           onPressed: () {
                             HapticFeedback.selectionClick();
-                            setState(() => _showBoxGuides = !_showBoxGuides);
+                            setState(() => _showYellowHighlighter =
+                                !_showYellowHighlighter);
                           },
                           icon: Icon(
-                            _showBoxGuides
-                                ? Icons.grid_view_rounded
-                                : Icons.grid_view_outlined,
-                            size: 20,
-                            color: _showBoxGuides ? AppTheme.amberCursor : null,
+                            _showYellowHighlighter
+                                ? Icons.highlight_rounded
+                                : Icons.highlight_outlined,
+                            size: 21,
+                            color: _showYellowHighlighter
+                                ? const Color(0xFFFFEA00)
+                                : null,
                           ),
                         ),
                         IconButton(
