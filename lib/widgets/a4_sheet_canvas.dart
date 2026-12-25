@@ -22,7 +22,7 @@ class A4SheetCanvas extends StatelessWidget {
     required this.onSymbolTapped,
     this.onBackgroundTapped,
     this.showBoxGuides = false,
-    this.showCursorBox = false,
+    this.showCursorBox = true,
     this.showYellowHighlighter = true,
     this.activeRowBand,
     this.rulerNormY = 0.08,
@@ -116,40 +116,47 @@ class A4SheetCanvas extends StatelessWidget {
                   painter: _SyncedMarksPainter(marks: syncedMarks),
                 ),
 
-              // 3. EXACT word-by-word glowing yellow highlighter (user-synced!).
-              if (activeExactMark != null)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 130),
-                  curve: Curves.easeOut,
-                  left: activeExactMark!.left * width,
-                  top: activeExactMark!.top * height,
-                  width: activeExactMark!.width * width,
-                  height: activeExactMark!.height * height,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFEA00).withValues(alpha: 0.44),
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: const Color(0xFFF59E0B),
-                          width: 1.8,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFEA00)
-                                .withValues(alpha: 0.55),
-                            blurRadius: 14,
-                            spreadRadius: 0.6,
+              // 3. Classic Yellow Box-Concept Cursor (EXACT synced mark if present,
+              //    otherwise active symbol box — smooth 120ms ease-out slide!).
+              if (activeExactMark != null || (showCursorBox && activeBox != null))
+                Builder(
+                  builder: (context) {
+                    final targetBox = activeExactMark ?? activeBox!;
+                    return AnimatedPositioned(
+                      duration: const Duration(milliseconds: 120),
+                      curve: Curves.easeOut,
+                      left: (targetBox.left * width) - 3,
+                      top: (targetBox.top * height) - 2,
+                      width: (targetBox.width * width) + 6,
+                      height: (targetBox.height * height) + 4,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color:
+                                const Color(0xFFFFEA00).withValues(alpha: 0.42),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B),
+                              width: 1.6,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFFFEA00)
+                                    .withValues(alpha: 0.48),
+                                blurRadius: 12,
+                                spreadRadius: 0.5,
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
 
-              // 4. Fallback Yellow Line Highlighter (only when current word is
-              //    not tapped-synced yet and not in Sync Mode).
+              // 4. Fallback Yellow Line Highlighter (only when no box exists).
               if (activeExactMark == null &&
+                  !(showCursorBox && activeBox != null) &&
                   !syncMode &&
                   showYellowHighlighter &&
                   activeRowBand != null)
@@ -175,6 +182,7 @@ class A4SheetCanvas extends StatelessWidget {
                 ),
 
               if (activeExactMark == null &&
+                  !(showCursorBox && activeBox != null) &&
                   !syncMode &&
                   showYellowHighlighter &&
                   activeRowBand == null)
@@ -229,37 +237,6 @@ class A4SheetCanvas extends StatelessWidget {
                   painter: _BoxGuidesPainter(
                     boxes: page.boxes,
                     activeIndex: currentIndex,
-                  ),
-                ),
-
-              // 3. Optional yellow highlighter cursor (off by default — zero wrong boxes).
-              if (showCursorBox && activeBox != null)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 120),
-                  curve: Curves.easeOut,
-                  left: (activeBox.left * width) - 4,
-                  top: (activeBox.top * height) - 3,
-                  width: (activeBox.width * width) + 8,
-                  height: (activeBox.height * height) + 6,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFEA00).withValues(alpha: 0.42),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: const Color(0xFFF59E0B),
-                          width: 1.6,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFFEA00)
-                                .withValues(alpha: 0.35),
-                            blurRadius: 10,
-                            spreadRadius: 0.5,
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
             ],

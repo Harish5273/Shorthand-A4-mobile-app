@@ -7,10 +7,12 @@ import 'package:uuid/uuid.dart';
 import '../app/app_theme.dart';
 import '../app/routes.dart';
 import '../models/practice_page.dart';
+import '../models/symbol_box.dart';
 import '../models/word_token.dart';
 import '../services/image_processing_service.dart';
 import '../services/ocr_service.dart';
 import '../services/storage_service.dart';
+import '../services/symbol_detection_service.dart';
 import '../services/text_cleaning_service.dart';
 import '../services/tts_service.dart';
 import '../widgets/skeleton_shimmer.dart';
@@ -52,6 +54,8 @@ class ProcessingScreen extends StatefulWidget {
 class _ProcessingScreenState extends State<ProcessingScreen> {
   final ImageProcessingService _imageService = const ImageProcessingService();
   final OcrService _ocrService = OcrService();
+  final SymbolDetectionService _detectionService =
+      const SymbolDetectionService();
   final TextCleaningService _cleaningService = const TextCleaningService();
 
   int _activeStep = 0;
@@ -59,6 +63,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
   String? _ocrWarning;
 
   PracticePage? _readyPage;
+  List<SymbolBox> _rawDetectedBoxes = const [];
   late final TextEditingController _ocrEditController = TextEditingController();
 
   static const _steps = [
@@ -153,7 +158,16 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
       if (!mounted) return;
       setState(() => _activeStep = 3);
 
-      // Save A4 image, thumbnail & metadata locally (Clean A4 mode — zero wrong boxes).
+      // Store detected boxes & align them 1:1 with OCR tokens for the yellow box cursor.
+      _rawDetectedBoxes = artifacts.detectedBoxes;
+      final alignedBoxes = tokens.isEmpty
+          ? _rawDetectedBoxes
+          : _detectionService.alignBoxesToTokens(
+              _rawDetectedBoxes,
+              tokens.length,
+            );
+
+      // Save A4 image, thumbnail & metadata locally.
       final pageId = const Uuid().v4();
       final paths = await widget.storageService.savePageImages(
         pageId: pageId,
@@ -167,7 +181,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
         title: _buildDefaultTitle(now),
         createdAt: now,
         tokens: tokens,
-        boxes: const [],
+        boxes: alignedBoxes,
         isSample: false,
         a4ImagePath: paths.a4Path,
         thumbnailPath: paths.thumbnailPath,
@@ -275,10 +289,14 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     final newTokens = _cleaningService.cleanAndTokenize(updatedRaw);
     if (newTokens.isEmpty) return;
 
+    final reAlignedBoxes = _detectionService.alignBoxesToTokens(
+      _rawDetectedBoxes.isNotEmpty ? _rawDetectedBoxes : page.boxes,
+      newTokens.length,
+    );
     final updatedPage = page.copyWith(
       rawOcrText: updatedRaw,
       tokens: newTokens,
-      boxes: const [],
+      boxes: reAlignedBoxes,
       lastWordIndex: 0,
     );
     await widget.storageService.upsertPage(updatedPage);

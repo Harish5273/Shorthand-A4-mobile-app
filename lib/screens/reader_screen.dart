@@ -52,6 +52,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _isPlaying = false;
   bool _showAppBar = true;
   bool _isPeeking = false;
+  late bool _showBoxGuides = widget.initialShowGuides;
   bool _showYellowHighlighter = true;
   bool _syncMode = false;
   int _lastTappedSyncIndex = -1;
@@ -464,8 +465,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                         page: _page,
                         currentIndex: _currentIndex,
                         width: _sheetWidth,
-                        showBoxGuides: false,
-                        showCursorBox: false,
+                        showBoxGuides: _showBoxGuides,
+                        showCursorBox: _showYellowHighlighter,
                         showYellowHighlighter: _showYellowHighlighter,
                         activeRowBand: _rowBands.isEmpty
                             ? null
@@ -584,9 +585,27 @@ class _ReaderScreenState extends State<ReaderScreen>
                             icon: const Icon(Icons.edit_note_rounded, size: 22),
                           ),
                         IconButton(
+                          tooltip: _showBoxGuides
+                              ? 'Hide all symbol boxes'
+                              : 'Show all symbol boxes',
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _showBoxGuides = !_showBoxGuides);
+                          },
+                          icon: Icon(
+                            _showBoxGuides
+                                ? Icons.grid_view_rounded
+                                : Icons.grid_view_outlined,
+                            size: 20,
+                            color: _showBoxGuides
+                                ? const Color(0xFF60A5FA)
+                                : null,
+                          ),
+                        ),
+                        IconButton(
                           tooltip: _showYellowHighlighter
-                              ? 'Hide yellow highlighter'
-                              : 'Show yellow highlighter',
+                              ? 'Hide yellow cursor box'
+                              : 'Show yellow cursor box',
                           onPressed: () {
                             HapticFeedback.selectionClick();
                             setState(() => _showYellowHighlighter =
