@@ -50,12 +50,18 @@ class SymbolDetectionService {
       rawBoxes = rawBoxes.sublist(0, 360);
     }
 
-    // 4. Merge small detached vowel dots/dashes & very close outline parts.
+    // 4. Merge small detached vowel dots/dashes into REAL parent strokes only
+    //    (never merge dot+dot into a fake blank-line box!).
     final merged = _mergeNearbyComponents(rawBoxes, width, height);
     if (merged.isEmpty) return const [];
 
+    // 4b. Drop any remaining plain flat lines, isolated baseline dots, or
+    //     near-empty whitespace boxes using actual ink pixels from [mask].
+    final cleaned = _filterRealShorthandOutlines(merged, mask, width, height);
+    if (cleaned.isEmpty) return const [];
+
     // 5. Sort row-by-row, left-to-right.
-    final sorted = sortRowByRow(merged);
+    final sorted = sortRowByRow(cleaned);
 
     // 6. Convert to normalized [0..1] coordinates with tiny visual breathing pad.
     final padX = math.max(1.5, width * 0.004);
@@ -77,25 +83,50 @@ class SymbolDetectionService {
     }).toList();
   }
 
-  /// Removes horizontal ruled notebook lines in-place from [mask] (`1` = ink).
+  /// Removes horizontal ruled AND dotted notebook/textbook baselines in-place
+  /// from [mask] (`1` = ink).
   ///
-  /// Uses two passes tuned for real hand-held photos:
-  /// - Full-row density pass (`>= 38%` width).
+  /// Uses three passes tuned for real hand-held Pitman textbook photos:
+  /// - Full-row solid-line density pass (`>= 38%` width).
+  /// - Dotted-baseline pass (`>= 12` short dots spanning `>= 50%` width).
   /// - Broken/tilted horizontal run pass (`>= 18%` width).
-  /// Preserves pixels with vertical stroke continuity above & below the rule.
+  /// Preserves pixels with vertical stroke continuity above & below the rule,
+  /// so plain empty lines vanish completely while real outlines stay intact.
   void removeHorizontalRuledLines(Uint8List mask, int width, int height) {
     final rowDensityThreshold = (width * 0.38).round();
     final minRunLength = math.max(18, (width * 0.18).round());
     final checkSpan = math.max(2, math.min(6, height ~/ 110));
+    final maxDotWidth = math.max(6, (width * 0.018).round());
 
     final rowsToClean = List<bool>.filled(height, false);
     for (int y = 0; y < height; y++) {
       int dark = 0;
+      int shortDots = 0;
+      int firstInkX = -1;
+      int lastInkX = -1;
       final rowOffset = y * width;
-      for (int x = 0; x < width; x++) {
-        dark += mask[rowOffset + x];
+
+      int x = 0;
+      while (x < width) {
+        if (mask[rowOffset + x] == 0) {
+          x++;
+          continue;
+        }
+        final runStart = x;
+        while (x < width && mask[rowOffset + x] == 1) {
+          x++;
+        }
+        final runLen = x - runStart;
+        dark += runLen;
+        if (firstInkX < 0) firstInkX = runStart;
+        lastInkX = x - 1;
+        if (runLen <= maxDotWidth) shortDots++;
       }
-      if (dark >= rowDensityThreshold) {
+
+      final spanW = firstInkX >= 0 ? (lastInkX - firstInkX + 1) : 0;
+      final isSolidRule = dark >= rowDensityThreshold;
+      final isDottedRule = shortDots >= 12 && spanW >= width * 0.50;
+      if (isSolidRule || isDottedRule) {
         rowsToClean[y] = true;
       }
     }
@@ -232,7 +263,11 @@ class SymbolDetectionService {
 
         if (area < minArea) continue;
         if (bw > maxBoxW && bh > maxBoxH) continue;
-        if (bh <= 3 && bw > width * 0.16) continue; // residual horizontal rule
+        // Reject plain flat horizontal rules (solid, thick, or broken segments).
+        if (bh <= 3 && bw > width * 0.16) continue;
+        if (bh <= math.max(5, (height * 0.008).round()) && bw > bh * 4.5) {
+          continue;
+        }
         if (bw <= 3 && bh > height * 0.18) continue; // vertical page margin line
 
         // Reject dark book-spine shadows / notebook rings hugging page edges.
@@ -291,8 +326,11 @@ class SymbolDetectionService {
           final bIsSmall =
               b.width < smallThreshold && b.height < smallThreshold;
 
-          final allowGapX = (aIsSmall || bIsSmall) ? gapX * 1.7 : gapX * 0.6;
-          final allowGapY = (aIsSmall || bIsSmall) ? gapY * 1.5 : gapY * 0.45;
+          // Never glue two isolated tiny dots together into a fake blank-line box.
+          if (aIsSmall && bIsSmall) continue;
+
+          final allowGapX = (aIsSmall || bIsSmall) ? gapX * 1.45 : gapX * 0.5;
+          final allowGapY = (aIsSmall || bIsSmall) ? gapY * 1.35 : gapY * 0.4;
 
           if (_boxesWithinGap(a, b, allowGapX, allowGapY)) {
             working[i] = a.merge(b);
@@ -305,6 +343,50 @@ class SymbolDetectionService {
     }
 
     return working;
+  }
+
+  /// Drops leftover plain flat lines, isolated dotted-baseline specks, and
+  /// empty-space boxes by verifying real stroke ink pixels inside each box.
+  List<_PixelBox> _filterRealShorthandOutlines(
+    List<_PixelBox> boxes,
+    Uint8List mask,
+    int width,
+    int height,
+  ) {
+    if (boxes.isEmpty) return const [];
+
+    // Use 70th-percentile height so small vowel dots don't shrink the reference.
+    final heights = boxes.map((b) => b.height).toList()..sort();
+    final refH = heights[((heights.length - 1) * 0.7).round()];
+    final minRealArea = ((width * height) ~/ 42000).clamp(8, 130);
+    final flatMaxH = math.max(5.0, height * 0.008);
+
+    final kept = <_PixelBox>[];
+    for (final b in boxes) {
+      // Drop flat plain horizontal lines / underscores with no shorthand stroke.
+      if (b.height <= flatMaxH && b.width > b.height * 3.5) continue;
+
+      // Drop tiny isolated dots/dust left behind from dotted baselines.
+      if (b.height < refH * 0.28 && b.area < minRealArea * 2) continue;
+
+      // Count actual ink pixels inside the box to guarantee zero empty-space boxes.
+      final x0 = b.minX.floor().clamp(0, width - 1);
+      final x1 = b.maxX.ceil().clamp(0, width - 1);
+      final y0 = b.minY.floor().clamp(0, height - 1);
+      final y1 = b.maxY.ceil().clamp(0, height - 1);
+      int inkCount = 0;
+      for (int y = y0; y <= y1; y++) {
+        final off = y * width;
+        for (int x = x0; x <= x1; x++) {
+          inkCount += mask[off + x];
+        }
+      }
+      if (inkCount < minRealArea) continue;
+
+      kept.add(b);
+    }
+
+    return kept;
   }
 
   bool _boxesWithinGap(
