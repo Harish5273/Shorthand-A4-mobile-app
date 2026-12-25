@@ -104,7 +104,7 @@ class TtsService {
         if (!_isPlaying) return;
         // In slow token-by-token mode, wait the remaining calm pause before
         // advancing to the next shorthand outline.
-        if (_wpm <= 75) {
+        if (_isPlaying) {
           _scheduleNextSlowToken(_utteranceGeneration);
           return;
         }
@@ -404,7 +404,7 @@ class TtsService {
 
     // Slow dictation mode (<= 75 WPM): speak ONE shorthand outline/phrase at a
     // time with a calm pause afterwards so words never rush together.
-    if (_wpm <= 75) {
+    if (_wpm > 0) { // always word-by-word
       await _speakSingleTokenSlow(startIndex, gen);
       return;
     }
@@ -472,7 +472,8 @@ class TtsService {
         .length;
     final targetMs = ((60000 / _wpm) * spokenParts.clamp(1, 5)).round();
     _progressWatchdog = Timer(
-      Duration(milliseconds: targetMs.clamp(900, 18000)),
+      // Fallback only: leave room so speech is never cut off.
+      Duration(milliseconds: targetMs.clamp(900, 18000) * 2 + 1500),
       () {
         if (gen == _utteranceGeneration && _isPlaying) {
           _scheduleNextSlowToken(gen, immediate: true);
@@ -500,7 +501,7 @@ class TtsService {
         .length;
     // Calm breathing pause between outlines scaled accurately by WPM.
     final beatMs = ((60000 / _wpm) * spokenParts.clamp(1, 5)).round();
-    final pauseMs = immediate ? 80 : (beatMs * 0.58).round().clamp(350, 9000);
+    final pauseMs = immediate ? 80 : (beatMs * 0.58).round().clamp(80, 9000);
 
     _fallbackTimer = Timer(Duration(milliseconds: pauseMs), () {
       if (gen != _utteranceGeneration || !_isPlaying) return;

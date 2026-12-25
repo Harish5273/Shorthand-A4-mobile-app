@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/app_theme.dart';
 import '../models/practice_page.dart';
 import '../models/symbol_box.dart';
+import '../services/symbol_detection_service.dart';
 import '../services/storage_service.dart';
 import '../services/text_cleaning_service.dart';
 import '../services/tts_service.dart';
@@ -47,7 +48,18 @@ class _ReaderScreenState extends State<ReaderScreen>
   );
   Animation<Matrix4>? _panAnimation;
 
-  late PracticePage _page = widget.page;
+  late PracticePage _page = _matchBoxesToWords(widget.page);
+
+  /// Scanned pages often detect more or fewer outlines than OCR words, which
+  /// makes the cursor drift. Reconcile the two counts before reading.
+  PracticePage _matchBoxesToWords(PracticePage page) {
+    if (page.isSample || page.boxes.isEmpty || page.wordCount == 0) return page;
+    if (page.boxes.length == page.wordCount) return page;
+    return page.copyWith(
+      boxes: const SymbolDetectionService()
+          .alignBoxesToTokens(page.boxes, page.wordCount),
+    );
+  }
   late int _currentIndex;
   bool _isPlaying = false;
   bool _showAppBar = true;
@@ -60,7 +72,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   List<SymbolBox> _syncedMarks = const [];
   double _rulerNormY = 0.08;
   int _activeRowIndex = 0;
-  late final List<Rect> _rowBands = _buildRowBands(widget.page);
+  late final List<Rect> _rowBands = _buildRowBands(_page);
   PeekLanguageMode _peekLanguageMode = PeekLanguageMode.both;
 
   // Cached A4 sheet layout sizes.
@@ -379,7 +391,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final updated = _page.copyWith(
       rawOcrText: updatedRaw,
       tokens: newTokens,
-      boxes: const [],
+      boxes: widget.page.boxes,
       lastWordIndex: 0,
     );
     if (!updated.isSample) {
@@ -388,7 +400,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     widget.ttsService.loadTokens(updated.tokens, initialIndex: 0);
     if (mounted) {
       setState(() {
-        _page = updated;
+        _page = _matchBoxesToWords(updated);
         _currentIndex = 0;
       });
     }
@@ -575,7 +587,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                           icon: Icon(
                             Icons.touch_app_rounded,
                             size: 21,
-                            color: _syncMode ? const Color(0xFFFFEA00) : null,
+                            color: _syncMode ? const Color(0xFF3B82F6) : null,
                           ),
                         ),
                         if (!_page.isSample)
@@ -604,8 +616,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                         ),
                         IconButton(
                           tooltip: _showYellowHighlighter
-                              ? 'Hide yellow cursor box'
-                              : 'Show yellow cursor box',
+                              ? 'Hide blue cursor box'
+                              : 'Show blue cursor box',
                           onPressed: () {
                             HapticFeedback.selectionClick();
                             setState(() => _showYellowHighlighter =
@@ -617,7 +629,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                                 : Icons.highlight_outlined,
                             size: 21,
                             color: _showYellowHighlighter
-                                ? const Color(0xFFFFEA00)
+                                ? const Color(0xFF3B82F6)
                                 : null,
                           ),
                         ),
@@ -660,7 +672,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                       color: const Color(0xFF171B22).withValues(alpha: 0.96),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: const Color(0xFFFFEA00).withValues(alpha: 0.72),
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.72),
                         width: 1.4,
                       ),
                       boxShadow: [
@@ -686,7 +698,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                                   Text(
                                     'WORD ${_page.wordCount == 0 ? 0 : _currentIndex + 1}/${_page.wordCount} · TAP SYMBOL:',
                                     style: const TextStyle(
-                                      color: Color(0xFFFFEA00),
+                                      color: Color(0xFF3B82F6),
                                       fontSize: 10,
                                       fontWeight: FontWeight.w800,
                                       letterSpacing: 0.6,
@@ -698,11 +710,11 @@ class _ReaderScreenState extends State<ReaderScreen>
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFFFEA00)
+                                      color: const Color(0xFF3B82F6)
                                           .withValues(alpha: 0.22),
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
-                                        color: const Color(0xFFFFEA00)
+                                        color: const Color(0xFF3B82F6)
                                             .withValues(alpha: 0.6),
                                       ),
                                     ),
@@ -752,14 +764,14 @@ class _ReaderScreenState extends State<ReaderScreen>
                                   decoration: BoxDecoration(
                                     color: (_stampWidth - preset.$2).abs() <
                                             0.001
-                                        ? const Color(0xFFFFEA00)
+                                        ? const Color(0xFF3B82F6)
                                             .withValues(alpha: 0.24)
                                         : Colors.white.withValues(alpha: 0.08),
                                     borderRadius: BorderRadius.circular(9),
                                     border: Border.all(
                                       color: (_stampWidth - preset.$2).abs() <
                                               0.001
-                                          ? const Color(0xFFFFEA00)
+                                          ? const Color(0xFF3B82F6)
                                           : Colors.white24,
                                     ),
                                   ),

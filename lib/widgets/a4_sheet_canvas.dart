@@ -133,15 +133,15 @@ class A4SheetCanvas extends StatelessWidget {
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color:
-                                const Color(0xFFFFEA00).withValues(alpha: 0.42),
+                                const Color(0xFF3B82F6).withValues(alpha: 0.30),
                             borderRadius: BorderRadius.circular(5),
                             border: Border.all(
-                              color: const Color(0xFFF59E0B),
+                              color: const Color(0xFF1D4ED8),
                               width: 1.6,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: const Color(0xFFFFEA00)
+                                color: const Color(0xFF3B82F6)
                                     .withValues(alpha: 0.48),
                                 blurRadius: 12,
                                 spreadRadius: 0.5,
@@ -170,10 +170,10 @@ class A4SheetCanvas extends StatelessWidget {
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFEA00).withValues(alpha: 0.24),
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.24),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.65),
+                          color: const Color(0xFF1D4ED8).withValues(alpha: 0.65),
                           width: 1.2,
                         ),
                       ),
@@ -201,15 +201,15 @@ class A4SheetCanvas extends StatelessWidget {
                     },
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xFFFFEA00).withValues(alpha: 0.32),
+                        color: const Color(0xFF3B82F6).withValues(alpha: 0.32),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: const Color(0xFFF59E0B).withValues(alpha: 0.85),
+                          color: const Color(0xFF1D4ED8).withValues(alpha: 0.85),
                           width: 1.4,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: const Color(0xFFFFEA00)
+                            color: const Color(0xFF3B82F6)
                                 .withValues(alpha: 0.34),
                             blurRadius: 10,
                           ),

@@ -51,13 +51,27 @@ class OcrService {
       final medianH = heights[heights.length ~/ 2];
       final rowTolerance = (medianH * 0.58).clamp(12.0, 90.0);
 
-      lines.sort((a, b) {
-        final cyA = a.boundingBox.top + a.boundingBox.height * 0.5;
-        final cyB = b.boundingBox.top + b.boundingBox.height * 0.5;
-        final dy = cyA - cyB;
-        if (dy.abs() > rowTolerance) return dy.compareTo(0);
-        return a.boundingBox.left.compareTo(b.boundingBox.left);
-      });
+      // Group lines into rows first, then order each row left-to-right.
+      // (A single tolerance-based comparator is not a consistent ordering.)
+      double centerY(TextLine l) =>
+          l.boundingBox.top + l.boundingBox.height * 0.5;
+      lines.sort((a, b) => centerY(a).compareTo(centerY(b)));
+
+      final rows = <List<TextLine>>[];
+      for (final line in lines) {
+        if (rows.isNotEmpty &&
+            centerY(line) - centerY(rows.last.first) <= rowTolerance) {
+          rows.last.add(line);
+        } else {
+          rows.add([line]);
+        }
+      }
+
+      lines.clear();
+      for (final row in rows) {
+        row.sort((a, b) => a.boundingBox.left.compareTo(b.boundingBox.left));
+        lines.addAll(row);
+      }
     }
 
     final rawText = lines.isNotEmpty
